@@ -3117,6 +3117,18 @@ planilha com CNPJ + responsável e atualiza, de uma vez, o "Resp. Fiscal" do cad
   <div class="content rel-page"><div id="rel-dir-corpo"></div></div>
 </div>
 
+<div class="page" id="page-financeiro">
+  <div class="topbar">
+    <div class="topbar-left"><h1>💰 Financeiro</h1><p>Contratos novos para lançar no sistema financeiro · entradas e saídas por competência</p></div>
+    <div class="topbar-right"><button class="btn btn-ghost" onclick="finExcel()">📥 Excel</button></div>
+  </div>
+  <div id="fin-abas" style="display:flex;gap:2px;padding:8px 20px 0;border-bottom:1px solid var(--border);overflow-x:auto;">
+    <button class="soc-modo-tab active" data-fin="novos" onclick="finIrAba('novos')">🆕 Contratos novos <span class="nav-badge nb-orange" id="badge-fin" style="display:none">0</span></button>
+    <button class="soc-modo-tab" data-fin="competencia" onclick="finIrAba('competencia')">📅 Por competência</button>
+  </div>
+  <div class="content" id="fin-corpo" style="overflow-y:auto;padding:16px 28px 28px;"></div>
+</div>
+
 <div class="page" id="page-endfiscal">
   <div class="topbar">
     <div class="topbar-left"><h1>📍 Endereço Fiscal</h1><p>Boxes · contratos mensais e anuais · cobranças e recebimentos</p></div>
@@ -9386,6 +9398,7 @@ function efEmpSalvar(){
   const e = novo ? { id:crypto.randomUUID(), criado_em:new Date().toISOString(), criado_por:cfgUsuario(), periodos_inativo:[], periodos_susp:[], valores:[], condicoes_hist:[], ativo:true, gera_fin:false, origem:'Cadastro manual' } : efEmp.dados[id];
   const antes = novo?null:JSON.parse(JSON.stringify(e));
   if(!novo && valor!==efR2(e.valor) && !efExige('valores')) return;
+  if(per==='anual' && !document.getElementById('efe-mes').value){ mostrarToast('⚠️ Informe o mês da anuidade — sem ele a cobrança anual não entra no calendário'); return; }
   const renov=document.getElementById('efe-renov').value;
   Object.assign(e,{ razao, fantasia:document.getElementById('efe-fantasia').value.trim(), cnpj:document.getElementById('efe-cnpj').value.trim(),
     endereco:document.getElementById('efe-endereco').value.trim(), email:document.getElementById('efe-email').value.trim(), telefone:document.getElementById('efe-tel').value.trim(),
@@ -9409,6 +9422,8 @@ function efEmpSalvar(){
     e.valor=valor;
   }
   if(!novo && antes.periodicidade!==per) (e.condicoes_hist=e.condicoes_hist||[]).push({em:new Date().toISOString(),por:cfgUsuario(),tipo:'Alteração de periodicidade',de:{periodicidade:antes.periodicidade},para:{periodicidade:per}});
+  // 15/12/2026: empresa que era 'sem cobrança' (interno/pendente) e passou a mensal/anual com valor → volta a gerar financeiro
+  if(!novo) efLiberarCobranca(e);
   efEmp.dados[e.id]=e; efEmp.marcar(e.id);
   const selBox=document.getElementById('efe-box');
   if(selBox && selBox.value){ const b=efBox.dados[selBox.value]; if(b && !b.empresaId){ b.empresaId=e.id; b.ocupacao='confirmada'; (b.historico=b.historico||[]).push({em:new Date().toISOString(),por:cfgUsuario(),acao:'vinculo',empresaId:e.id}); efBox.marcar(b.id); efAudit('box_vinculo','box',b.id,null,efNome(e),'',e.id); } }
@@ -22355,6 +22370,7 @@ function relDirRender(){
     {id:'badge-soc', mod:'societario', t:'Societário', s:'processos em andamento'},
     {id:'badge-ef', mod:'endfiscal', t:'Endereço Fiscal', s:'boxes com pendência financeira'},
     {id:'badge-onb', mod:'onboarding', t:'Onboarding', s:'clientes em entrada'},
+    {id:'badge-fin', mod:'financeiro', t:'Financeiro', s:'contratos novos para lançar'},
     {id:'badge-revisao', pg:'revisao', t:'Revisão de contratos', s:'contratos para revisar'},
     {id:'badge-comissoes', pg:'comissoes', t:'Comissões', s:'comissões a pagar'},
   ].map(a=>({...a, n:mnBadgeTxt(a.id)})).filter(a=>a.n);
@@ -23278,6 +23294,7 @@ relDirRender = function(){
     {id:'badge-soc', mod:'societario', t:'Societário', s:'processos em andamento'},
     {id:'badge-ef', mod:'endfiscal', t:'Endereço Fiscal', s:'boxes com pendência financeira'},
     {id:'badge-onb', mod:'onboarding', t:'Onboarding', s:'clientes em entrada'},
+    {id:'badge-fin', mod:'financeiro', t:'Financeiro', s:'contratos novos para lançar'},
     {id:'badge-revisao', pg:'revisao', t:'Revisão de contratos', s:'contratos para revisar'},
     {id:'badge-comissoes', pg:'comissoes', t:'Comissões', s:'comissões a pagar'},
   ].map(a=>({...a, n:mnBadgeTxt(a.id)})).filter(a=>a.n);
@@ -23749,6 +23766,264 @@ window.addEventListener('scroll',()=>{ if(ctnPop&&ctnPop.style.display==='block'
 #ctn-pop .ctn-vazio{padding:12px;color:var(--text-muted,#6b7385);}
 #ctn-pop .ctn-rodape{padding:6px 12px;font-size:10.5px;color:var(--text-muted,#8a93a5);position:sticky;bottom:0;background:var(--bg-card,#fff);border-top:1px solid var(--border,#eef1f5);}
 </style>
+<script>
+/* ════════════════════════════════════════════════════════════════════════
+   MÓDULO FINANCEIRO — Diogo, 15/12/2026: "Quando for lançado um cliente novo na base de clientes,
+   ele vai colocar início do contrato... levar isso para o financeiro saber quais os contratos novos
+   que entraram para ele lançar no sistema financeiro... tem que ter por competência".
+   Fonte: base de Clientes (início do contrato). Controle "lançado no sistema financeiro" em
+   configuracoes/fin_contratos. Honorário vem do lead fechado no Comercial (mesmo CNPJ ou nome).
+   ════════════════════════════════════════════════════════════════════════ */
+const finLanc = cfgStore('fin_contratos');
+const finCfg  = cfgStore('fin_config');
+const FIN_CORTE_PADRAO = '2026-12-01';
+let finAba='novos', finFiltro='pendentes', finBusca='', finAno=new Date().getFullYear(), finMesSel=null, finCarregado=false;
+
+// ── registro no menu, no hub e no cadastro de usuários ──
+(function(){
+  try{ const i=HUB_MODULOS_EM_BREVE.indexOf('financeiro'); if(i>=0) HUB_MODULOS_EM_BREVE.splice(i,1); }catch(e){}
+  try{ if(!ADM_MODULOS.some(m=>m.key==='financeiro')){ const i=ADM_MODULOS.findIndex(m=>m.key==='onboarding'); ADM_MODULOS.splice(i+1,0,{key:'financeiro',label:'Financeiro'}); } }catch(e){}
+  try{ if(!MN_MODULOS.some(m=>m.key==='financeiro')){ const i=MN_MODULOS.findIndex(m=>m.key==='rh');
+    MN_MODULOS.splice(i<0?MN_MODULOS.length:i,0,{key:'financeiro', label:'Financeiro', icon:'💰', sub:'Contratos novos e entradas por competência', page:'financeiro', tabs:'#fin-abas .soc-modo-tab', box:'#fin-abas', badge:'badge-fin'}); } }catch(e){}
+})();
+
+function finCorte(){ const g=finCfg.dados.geral; return (g&&g.corte)||FIN_CORTE_PADRAO; }
+function finChave(c){ return String(c.id!=null?c.id:(cfgNormDoc(c.cnpj)||c.nome)); }
+function finNorm(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+(ltda|me|eireli|s\/?a|epp)\.?$/,'').trim(); }
+function finClientes(){
+  return (typeof opClientes!=='undefined'?opClientes:[]).filter(c=>c && !c.excluido).map(c=>({c, iso:cliInicioISO(c)})).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.iso));
+}
+// honorário vendido no Comercial (lead fechado) por CNPJ e por nome
+function finMapaHonorarios(){
+  const porCnpj={}, porNome={};
+  (typeof leads!=='undefined'?leads:[]).filter(l=>l.etapa==='fechado').forEach(l=>{
+    const v=Number(l.valor_estimado)||0; if(!v) return;
+    let d=cfgNormDoc(l.cnpj); if(!d){ try{ const e=leadEmpDe(l.id); if(e) d=cfgNormDoc(e.cnpj); }catch(e){} }
+    if(d) porCnpj[d]=v;
+    [l.nome,l.empresa,l.razao_social].forEach(n=>{ if(n) porNome[finNorm(n)]=v; });
+  });
+  return c=>{ const d=cfgNormDoc(c.cnpj); if(d&&porCnpj[d]) return porCnpj[d]; return porNome[finNorm(c.nome)]||porNome[finNorm(c.razao_social)]||0; };
+}
+function finStatus(c){ return finLanc.dados[finChave(c)]||null; }
+function finPendentes(){ const corte=finCorte(); return finClientes().filter(x=>x.iso>=corte && x.c.ativo!==false && !(finStatus(x.c)||{}).lancado); }
+function finAtualizarBadge(){
+  const b=document.getElementById('badge-fin'); if(!b) return;
+  const n=finPendentes().length; b.textContent=n; b.style.display=n?'inline':'none';
+}
+async function finGarantirDados(){
+  if(finCarregado) return; finCarregado=true;
+  await Promise.all([finLanc.carregar(), finCfg.carregar()]);
+}
+function finIrAba(a){ finAba=a; document.querySelectorAll('#fin-abas .soc-modo-tab').forEach(b=>b.classList.toggle('active', b.dataset.fin===a)); finRender(); }
+async function finAbrir(){ await finGarantirDados(); finRender(); }
+function finRender(){
+  const corpo=document.getElementById('fin-corpo'); if(!corpo) return;
+  finAtualizarBadge();
+  corpo.innerHTML = finAba==='competencia' ? finTelaCompetencia() : finTelaNovos();
+}
+function finMesTxt(iso){ const [a,m]=String(iso).split('-'); return REL_MESES_LONGOS[+m-1]+'/'+a; }
+
+// ═════════ ABA: CONTRATOS NOVOS ═════════
+function finTelaNovos(){
+  const corte=finCorte(), hon=finMapaHonorarios(), hoje=cfgHoje();
+  const todos=finClientes().filter(x=>x.iso>=corte).sort((a,b)=>b.iso.localeCompare(a.iso)||String(a.c.nome).localeCompare(String(b.c.nome)));
+  const pend=todos.filter(x=>x.c.ativo!==false && !(finStatus(x.c)||{}).lancado);
+  const mesAt=hoje.slice(0,7);
+  const lancMes=todos.filter(x=>{ const s=finStatus(x.c); return s&&s.lancado&&String(s.em||'').slice(0,7)===mesAt; });
+  const entrMes=todos.filter(x=>x.iso.slice(0,7)===mesAt);
+  const q=finNorm(finBusca);
+  let lst=todos.filter(x=> finFiltro==='todos' ? true : finFiltro==='lancados' ? !!(finStatus(x.c)||{}).lancado : (x.c.ativo!==false && !(finStatus(x.c)||{}).lancado));
+  if(q) lst=lst.filter(x=>finNorm(x.c.nome+' '+(x.c.cnpj||'')+' '+(x.c.cidade||'')).includes(q));
+  let h=`<div class="rel-kpis">
+    ${relKpi('Aguardando lançamento', pend.length, pend.length?'contratos novos ainda não lançados no sistema financeiro':'tudo lançado ✅', pend.length?'b':'a')}
+    ${relKpi('Entraram em '+REL_MESES_LONGOS[+mesAt.slice(5)-1].toLowerCase(), entrMes.length, 'pelo início do contrato', 'a')}
+    ${relKpi('Lançados neste mês', lancMes.length, 'marcados pelo financeiro')}
+    ${relKpi('Honorário dos pendentes', relMoeda0(pend.reduce((t,x)=>t+hon(x.c),0)), 'mensal · conforme o Comercial')}
+  </div>
+  <div class="fin-barra">
+    <div class="fin-seg">${[['pendentes','⏳ Aguardando ('+pend.length+')'],['lancados','✅ Lançados'],['todos','Todos']].map(([k,l])=>`<button class="${finFiltro===k?'on':''}" onclick="finFiltro='${k}';finRender()">${l}</button>`).join('')}</div>
+    <input class="form-input" style="max-width:260px;" placeholder="🔎 Buscar cliente, CNPJ ou cidade" value="${cfgEsc(finBusca)}" oninput="finBusca=this.value;clearTimeout(window._finT);window._finT=setTimeout(()=>{finRender();const i=document.querySelector('.fin-barra input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
+    <div class="fin-corte">Controle a partir de <input type="date" value="${corte}" onchange="finSalvarCorte(this.value)" title="Contratos com início antes desta data não entram na lista de pendentes"></div>
+  </div>`;
+  if(!lst.length){
+    h+=`<div class="rel-card"><div class="rel-vazio">${finFiltro==='pendentes'?'🎉 Nenhum contrato novo aguardando lançamento.':'Nenhum contrato encontrado.'}</div></div>`;
+    return h;
+  }
+  h+=`<div class="rel-card" style="padding:0;overflow:hidden;"><div class="rel-tab-wrap"><table class="rel-tab fin-tab"><thead><tr>
+    <th>Início do contrato</th><th>Cliente</th><th>Cidade/UF</th><th>Regime</th><th>Comercial / indicação</th><th class="num">Honorário (Comercial)</th><th>Situação no financeiro</th></tr></thead><tbody>
+    ${lst.map(x=>{ const c=x.c, s=finStatus(c), v=hon(c), k=finChave(c), fut=x.iso>hoje;
+      const sit = s&&s.lancado
+        ? `<div class="fin-ok">✅ Lançado</div><div class="fin-sub">${cfgEsc(s.por||'')} · ${cfgDataBR(s.em)}${s.obs?`<br>📝 ${cfgEsc(s.obs)}`:''}</div><button class="fin-link" onclick="finDesfazer('${cfgEsc(k)}')">↩️ desfazer</button>`
+        : c.ativo===false ? `<span class="fin-sub">cliente inativo</span>`
+        : `<button class="btn btn-primary fin-btn" onclick="finMarcar('${cfgEsc(k)}')">Marcar como lançado</button>`;
+      return `<tr class="${s&&s.lancado?'fin-row-ok':''}">
+        <td><b>${cfgDataBR(x.iso)}</b><div class="fin-sub">competência ${finMesTxt(x.iso.slice(0,7)).toLowerCase()}${fut?' · <span style="color:#d97706;">futuro</span>':''}</div></td>
+        <td><b>${cfgEsc(c.nome)}</b><div class="fin-sub">${cfgEsc(c.cnpj?(typeof cnpjFormatar==='function'?cnpjFormatar(c.cnpj):c.cnpj):'sem CNPJ')}${c.cod?' · cód. '+cfgEsc(c.cod):''}</div></td>
+        <td>${cfgEsc(c.cidade||'—')}${c.uf?'/'+cfgEsc(c.uf):''}</td>
+        <td>${cfgEsc(c.regime||'—')}</td>
+        <td>${cfgEsc(c.comercial||'—')}${c.indicacao?`<div class="fin-sub">ind.: ${cfgEsc(c.indicacao)}</div>`:''}</td>
+        <td class="num">${v?relMoeda(v):'<span class="fin-sub">não encontrado</span>'}</td>
+        <td>${sit}</td></tr>`; }).join('')}
+  </tbody></table></div></div>
+  <div class="fin-nota">ℹ️ Aparecem aqui os clientes da base de Clientes com <b>início do contrato</b> a partir de ${cfgDataBR(corte)}. O honorário vem da venda fechada no Comercial (mesmo CNPJ ou nome) — confira com o contrato antes de lançar.</div>`;
+  return h;
+}
+function finMarcar(k){
+  const c=finClientes().map(x=>x.c).find(c=>finChave(c)===k); if(!c) return;
+  const obs=prompt(`Marcar "${c.nome}" como lançado no sistema financeiro?\n\nObservação (opcional) — ex.: valor lançado, 1º vencimento:`, '');
+  if(obs===null) return;
+  finLanc.dados[k]={ id:k, cliente:c.nome, cnpj:c.cnpj||'', lancado:true, por:cfgUsuario(), em:new Date().toISOString(), obs:obs.trim() };
+  finLanc.marcar(k); finRender(); mostrarToast('✅ Contrato marcado como lançado');
+}
+function finDesfazer(k){
+  const s=finLanc.dados[k]; if(!s) return;
+  if(!confirm(`Voltar "${s.cliente}" para "aguardando lançamento"?`)) return;
+  finLanc.dados[k]={ ...s, lancado:false, desfeito_por:cfgUsuario(), desfeito_em:new Date().toISOString() };
+  finLanc.marcar(k); finRender();
+}
+function finSalvarCorte(v){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+  finCfg.dados.geral={ ...(finCfg.dados.geral||{}), id:'geral', corte:v, por:cfgUsuario() }; finCfg.marcar('geral'); finRender();
+}
+
+// ═════════ ABA: POR COMPETÊNCIA ═════════
+function finSaidasDoMes(a,m){ return (typeof socSaidas!=='undefined'?socSaidas.lista():[]).filter(s=>{ const x=relDirSaidaMes(s); return x&&x.a===a&&x.m===m; }); }
+function finResumoAno(ano){
+  const corte=finCorte(), hon=finMapaHonorarios(), cl=finClientes(), out=[];
+  for(let m=1;m<=12;m++){
+    const comp=ano+'-'+String(m).padStart(2,'0');
+    const ent=cl.filter(x=>x.iso.slice(0,7)===comp);
+    const lanc=ent.filter(x=>(finStatus(x.c)||{}).lancado);
+    const controlado=comp+'-31'>=corte;
+    const pend=controlado?ent.filter(x=>x.iso>=corte && x.c.ativo!==false && !(finStatus(x.c)||{}).lancado):[];
+    const sai=finSaidasDoMes(ano,m);
+    out.push({m, comp, ent, lanc, pend, controlado, sai, hon:ent.reduce((t,x)=>t+hon(x.c),0)});
+  }
+  return out;
+}
+function finTelaCompetencia(){
+  const ano=finAno, rs=finResumoAno(ano), hon=finMapaHonorarios();
+  const anos=[...new Set(finClientes().map(x=>+x.iso.slice(0,4)))];
+  const tE=rs.reduce((t,r)=>t+r.ent.length,0), tS=rs.reduce((t,r)=>t+r.sai.length,0), tH=rs.reduce((t,r)=>t+r.hon,0);
+  const comMov=rs.filter(r=>r.ent.length); const media=comMov.length?tE/comMov.length:0;
+  const ativos=(typeof opClientes!=='undefined'?opClientes:[]).filter(c=>c.ativo!==false).length;
+  let h=`<div class="fin-barra"><div class="fin-corte">Ano <select onchange="finAno=+this.value;finMesSel=null;finRender()">${[...new Set([...anos,new Date().getFullYear(),ano])].sort((a,b)=>b-a).map(a=>`<option${a===ano?' selected':''}>${a}</option>`).join('')}</select></div></div>
+  <div class="rel-kpis">
+    ${relKpi('Clientes que entraram em '+ano, tE, 'pelo início do contrato', 'a')}
+    ${relKpi('Saídas em '+ano, tS, 'registradas no Societário')}
+    ${relKpi('Saldo do ano', (tE-tS>0?'+':'')+(tE-tS), 'entradas − saídas', tE-tS>=0?'a':'b')}
+    ${relKpi('Média de entradas', media.toLocaleString('pt-BR',{maximumFractionDigits:1}), 'por mês com entrada')}
+    ${relKpi('Honorário novo no ano', relMoeda0(tH), 'mensal · conforme o Comercial')}
+    ${relKpi('Clientes ativos hoje', ativos, 'base de Clientes')}
+  </div>
+  <div class="rel-card"><div class="rel-card-h"><div><h3>Entradas e saídas por competência</h3><p>Competência = mês do início do contrato. Saídas pelo último mês de competência informado no Societário.</p></div></div>
+    ${relGraficoMeses([{nome:'Entradas',cls:'rel-b-at',dot:'at',vals:rs.map(r=>r.ent.length)},{nome:'Saídas',cls:'rel-b-sai',dot:'sai',vals:rs.map(r=>r.sai.length)}],{inteiro:true,minMax:4,aria:'Entradas e saídas por mês',
+      tip:i=>{ const r=rs[i]; return (r.ent.length||r.sai.length)?`${REL_MESES_LONGOS[i]}/${ano}: ${r.ent.length} entrada(s) · ${r.sai.length} saída(s)`:''; }})}
+  </div>
+  <div class="rel-card" style="padding:0;overflow:hidden;"><div class="rel-tab-wrap"><table class="rel-tab fin-tab fin-comp"><thead><tr>
+    <th>Competência</th><th class="num">Entradas</th><th class="num">Lançadas no financeiro</th><th class="num">Aguardando</th><th class="num">Saídas</th><th class="num">Saldo</th><th class="num">Honorário novo (Comercial)</th></tr></thead><tbody>
+    ${rs.map(r=>{ const sel=finMesSel===r.m; const sal=r.ent.length-r.sai.length;
+      return `<tr class="${sel?'fin-sel':''}" onclick="finMesSel=${sel?'null':r.m};finRender()" style="cursor:pointer;" title="Clique para ver os clientes">
+        <td><b>${REL_MESES_LONGOS[r.m-1]}/${ano}</b></td>
+        <td class="num">${r.ent.length||'—'}</td>
+        <td class="num">${r.ent.length?r.lanc.length:'—'}</td>
+        <td class="num">${!r.controlado?'<span class="fin-sub">antes do controle</span>':(r.pend.length?`<b style="color:#d97706;">${r.pend.length}</b>`:(r.ent.length?'✅':'—'))}</td>
+        <td class="num">${r.sai.length||'—'}</td>
+        <td class="num">${(r.ent.length||r.sai.length)?`<b style="color:${sal>=0?'#1a9e5c':'#e04545'}">${sal>0?'+':''}${sal}</b>`:'—'}</td>
+        <td class="num">${r.hon?relMoeda(r.hon):'—'}</td></tr>`; }).join('')}
+    </tbody><tfoot><tr><td>Total ${ano}</td><td class="num">${tE}</td><td class="num">${rs.reduce((t,r)=>t+r.lanc.length,0)}</td><td class="num">${rs.reduce((t,r)=>t+r.pend.length,0)}</td><td class="num">${tS}</td><td class="num">${tE-tS>0?'+':''}${tE-tS}</td><td class="num">${relMoeda(tH)}</td></tr></tfoot></table></div></div>`;
+  if(finMesSel){
+    const r=rs[finMesSel-1];
+    h+=`<div class="rel-card"><div class="rel-card-h"><div><h3>${REL_MESES_LONGOS[r.m-1]}/${ano} — clientes da competência</h3><p>${r.ent.length} entrada(s) e ${r.sai.length} saída(s).</p></div>
+      <button class="btn btn-ghost" style="font-size:12px;" onclick="finExcelMes(${ano},${r.m})">📥 Excel do mês</button></div>
+      ${relTabela([{t:'Início'},{t:'Cliente'},{t:'CNPJ'},{t:'Cidade/UF'},{t:'Regime'},{t:'Honorário (Comercial)',num:true},{t:'Financeiro'}],
+        r.ent.sort((a,b)=>a.iso.localeCompare(b.iso)).map(x=>{ const s=finStatus(x.c); return [cfgDataBR(x.iso), `<b>${cfgEsc(x.c.nome)}</b>`, cfgEsc(x.c.cnpj||'—'), cfgEsc((x.c.cidade||'—')+(x.c.uf?'/'+x.c.uf:'')), cfgEsc(x.c.regime||'—'), hon(x.c)?relMoeda(hon(x.c)):'—', s&&s.lancado?'✅ lançado':(x.iso<finCorte()?'<span class="fin-sub">antes do controle</span>':'⏳ aguardando')]; }))}
+      ${r.sai.length?`<h4 class="fin-h4">Saídas da competência</h4>${relTabela([{t:'Cliente'},{t:'CNPJ'},{t:'Motivo'},{t:'Etapa'}], r.sai.map(s=>[`<b>${cfgEsc(s.cliente)}</b>`, cfgEsc(s.cnpj||'—'), cfgEsc(s.motivo||'—'), cfgEsc((SAIDA_ETAPAS.find(e=>e.key===s.etapa)||{}).label||s.etapa||'—')]))}`:''}
+    </div>`;
+  }
+  return h;
+}
+
+// ═════════ EXCEL ═════════
+function finLinhasEntradas(lst){
+  const hon=finMapaHonorarios();
+  return lst.map(x=>{ const s=finStatus(x.c)||{}; return {'Competência':finMesTxt(x.iso.slice(0,7)),'Início do contrato':cfgDataBR(x.iso),'Cliente':x.c.nome||'','CNPJ':x.c.cnpj||'','Cidade':x.c.cidade||'','UF':x.c.uf||'','Regime':x.c.regime||'','Comercial':x.c.comercial||'','Indicação':x.c.indicacao||'','Honorário (Comercial)':hon(x.c)||'','Lançado no financeiro':s.lancado?'Sim':'Não','Lançado por':s.lancado?(s.por||''):'','Lançado em':s.lancado?cfgDataBR(s.em):'','Observação':s.lancado?(s.obs||''):''}; });
+}
+function finLinhasSaidas(lst){ return lst.map(s=>({'Cliente':s.cliente||'','CNPJ':s.cnpj||'','Motivo':s.motivo||'','Último mês de competência':s.data_saida||'','Etapa':(SAIDA_ETAPAS.find(e=>e.key===s.etapa)||{}).label||s.etapa||''})); }
+function finExcelMes(ano,m){
+  const r=finResumoAno(ano)[m-1];
+  relExcel(`Financeiro_${ano}-${String(m).padStart(2,'0')}.xlsx`, [{nome:'Entradas', linhas:finLinhasEntradas(r.ent)},{nome:'Saídas', linhas:finLinhasSaidas(r.sai)}]);
+}
+function finExcel(){
+  if(finAba==='competencia'){
+    if(finMesSel) return finExcelMes(finAno, finMesSel);
+    const rs=finResumoAno(finAno);
+    relExcel(`Financeiro_competencias_${finAno}.xlsx`, [
+      {nome:'Resumo', linhas:rs.map(r=>({'Competência':REL_MESES_LONGOS[r.m-1]+'/'+finAno,'Entradas':r.ent.length,'Lançadas no financeiro':r.lanc.length,'Aguardando':r.controlado?r.pend.length:'antes do controle','Saídas':r.sai.length,'Saldo':r.ent.length-r.sai.length,'Honorário novo (Comercial)':r.hon}))},
+      {nome:'Entradas', linhas:finLinhasEntradas(rs.flatMap(r=>r.ent))},
+      {nome:'Saídas', linhas:finLinhasSaidas(rs.flatMap(r=>r.sai))}]);
+  } else {
+    const corte=finCorte();
+    const lst=finClientes().filter(x=>x.iso>=corte).sort((a,b)=>a.iso.localeCompare(b.iso));
+    relExcel(`Financeiro_contratos_novos.xlsx`, [{nome:'Contratos novos', linhas:finLinhasEntradas(lst)}]);
+  }
+}
+
+// ═════════ ganchos ═════════
+(function(){
+  const _nav=navegar;
+  navegar=function(pagina, el){ const r=_nav.apply(this, arguments); if(pagina==='financeiro'){ const p=document.getElementById('page-financeiro'); if(p&&p.classList.contains('active')) finAbrir(); } return r; };
+  if(typeof opRender==='function'){ const _op=opRender; opRender=function(){ const r=_op.apply(this, arguments); try{ if(finCarregado) finAtualizarBadge(); else if(typeof usuarioLogado!=='undefined'&&usuarioLogado) finGarantirDados().then(finAtualizarBadge); }catch(e){} return r; }; }
+  // quando um cliente é cadastrado/editado, a lista do financeiro acompanha
+  setInterval(()=>{ try{ if(finCarregado) finAtualizarBadge(); }catch(e){} }, 20000);
+})();
+</script>
+<style>
+.fin-barra{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:2px 0 14px;}
+.fin-seg{display:inline-flex;background:var(--bg-card);border:1px solid var(--border);border-radius:9px;overflow:hidden;}
+.fin-seg button{border:none;background:transparent;padding:7px 14px;font-size:12.5px;cursor:pointer;color:var(--text-secondary,#556);font-family:inherit;}
+.fin-seg button.on{background:#257de0;color:#fff;font-weight:600;}
+.fin-corte{margin-left:auto;font-size:12px;color:var(--text-muted);display:flex;gap:8px;align-items:center;}
+.fin-corte input,.fin-corte select{padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-card);color:var(--text-primary);font-family:inherit;font-size:12.5px;}
+.fin-tab td{vertical-align:top;}
+.fin-sub{font-size:11px;color:var(--text-muted);margin-top:2px;}
+.fin-ok{color:#1a9e5c;font-weight:700;font-size:12.5px;}
+.fin-btn{font-size:11.5px !important;padding:6px 12px !important;white-space:nowrap;}
+.fin-link{border:none;background:none;color:var(--text-muted);font-size:11px;cursor:pointer;padding:2px 0;font-family:inherit;}
+.fin-link:hover{color:#e04545;}
+.fin-row-ok td{opacity:.8;}
+.fin-sel td{background:rgba(37,125,224,.08);}
+.fin-comp tbody tr:hover td{background:rgba(37,125,224,.05);}
+.fin-nota{font-size:11.5px;color:var(--text-muted);margin-top:4px;line-height:1.5;}
+.fin-h4{font-size:12.5px;margin:16px 0 8px;color:var(--text-primary);}
+</style>
+
+<script>
+/* 15/12/2026 — Diogo: "Nave Sul antes estava como não tivesse cobrança... colocamos que tem cobrança, é anual,
+   porém não está aparecendo no calendário financeiro". Causa: a empresa nasceu "sem cobrança" (interno/pendente),
+   ficou com gera_fin=false e uma suspensão automática aberta; ao editar para anual/mensal isso não era desfeito. */
+const EF_SUSP_AUTOMATICAS=['Uso interno/gratuito','Pendente de validação'];
+function efLiberarCobranca(e){
+  if(!e || e.excluido || e.gratuidade || e.ativo===false || e.gera_fin) return false;
+  if(!(e.periodicidade==='mensal'||e.periodicidade==='anual') || !(efR2(e.valor)>0)) return false;
+  const abertas=(e.periodos_susp||[]).filter(p=>!p.fim);
+  if(!abertas.length || !abertas.every(p=>EF_SUSP_AUTOMATICAS.includes(p.motivo))) return false; // suspensão manual: respeita
+  const hoje=cfgHoje();
+  e.periodos_susp=(e.periodos_susp||[]).filter(p=>!(!p.fim && String(p.inicio).startsWith('0000'))).map(p=>!p.fim?{...p,fim:hoje,encerrado_por:cfgUsuario()||'sistema',encerrado_motivo:'Passou a ter cobrança'}:p);
+  e.gera_fin=true;
+  (e.condicoes_hist=e.condicoes_hist||[]).push({em:new Date().toISOString(),por:cfgUsuario()||'sistema',tipo:'Cobrança ativada',de:{gera_fin:false},para:{gera_fin:true,periodicidade:e.periodicidade}});
+  try{ efAudit('cobranca_ativada','empresa',e.id,{gera_fin:false},{gera_fin:true},'Periodicidade '+e.periodicidade+' com valor'); }catch(x){}
+  return true;
+}
+(function(){
+  const _o=efCarregarTudo;
+  efCarregarTudo=async function(){
+    const r=await _o.apply(this,arguments);
+    try{ let n=0; efEmpresas().forEach(e=>{ if(efLiberarCobranca(e)){ efEmp.marcar(e.id); n++; } }); if(n){ console.log('EF: cobrança ativada em',n,'empresa(s)'); try{ efRender(); }catch(x){} } }catch(x){ console.warn(x); }
+    return r;
+  };
+})();
+</script>
 </body>
 </html>
 
