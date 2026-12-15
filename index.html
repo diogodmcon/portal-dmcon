@@ -8528,7 +8528,7 @@ function efSetMes(v){ efMes=parseInt(v,10); if(efAba==='boxesfin') efFiltros.mes
 function efBtnAtivo(e){ return `<button class="ef-tg ${e.ativo?'on':''}" title="Situação cadastral" onclick="event.stopPropagation();efToggleAtivo('${e.id}')">${e.ativo?'✓ Ativo':'⊘ Inativo'}</button>`; }
 function efBtnGera(e){ return `<button class="ef-tg ${e.gera_fin?'on':''}" title="Gera cobranças e entra na previsão" onclick="event.stopPropagation();efToggleGera('${e.id}')">${e.gera_fin?'✓ Gera financeiro':'Não gera financeiro'}</button>`; }
 function efBtnPago(l){
-  if(!l || l.naoGera) return `<span class="ef-tg na" title="Não há cobrança nesta competência">Não se aplica</span>`;
+  if(!l || l.naoGera){ const mt=l?efPorqueSemCobranca(l.e,l.comp):''; return `<span class="ef-tg na" title="${cfgEsc(mt||'Não há cobrança nesta competência')}">Não se aplica</span>${mt?`<div style="font-size:10.5px;color:#d97706;margin-top:3px;max-width:190px;line-height:1.3;">${cfgEsc(mt)}</div>`:''}`; }
   const a=`onclick="event.stopPropagation();efPagoClick('${l.id}',${l.ano},${l.mes})"`;
   if(l.status==='cancelado') return `<button class="ef-tg na" ${a}>Cancelada</button>`;
   if(l.status==='pago') return `<button class="ef-tg on" ${a}>✓ Pago</button>`;
@@ -9219,7 +9219,7 @@ function efToggleAtivo(id){
 function efAplicarAtivo(id, ativar){
   const e=efEmp.dados[id]; const data=document.getElementById('efa-data').value||cfgHoje(), motivo=document.getElementById('efa-motivo').value.trim();
   e.periodos_inativo=e.periodos_inativo||[];
-  if(ativar){ const p=e.periodos_inativo.find(p=>!p.fim); if(p) p.fim=data; }
+  if(ativar){ e.periodos_inativo.filter(p=>!p.fim).forEach(p=>{ p.fim=data; }); }
   else e.periodos_inativo.push({inicio:data, fim:'', motivo, por:cfgUsuario()});
   e.ativo=ativar; efEmp.marcar(id);
   efAudit(ativar?'reativacao':'inativacao','empresa',id,ativar?'Inativo':'Ativo',ativar?'Ativo':'Inativo',motivo+(data?` (a partir de ${cfgDataBR(data)})`:''));
@@ -9245,7 +9245,7 @@ function efToggleGera(id){
 function efAplicarGera(id, gerar){
   const e=efEmp.dados[id]; const data=document.getElementById('efa-data').value||cfgHoje(), motivo=document.getElementById('efa-motivo').value.trim();
   e.periodos_susp=e.periodos_susp||[];
-  if(gerar){ const p=e.periodos_susp.find(p=>!p.fim); if(p) p.fim=data; }
+  if(gerar){ e.periodos_susp.filter(p=>!p.fim).forEach(p=>{ p.fim=data; }); if(e.gratuidade){ e.gratuidade=false; e.gratuidade_motivo=''; } } // 15/12/2026: fecha todas as suspensões abertas e tira a gratuidade
   else e.periodos_susp.push({inicio:data, fim:'', motivo, por:cfgUsuario()});
   e.gera_fin=gerar; efEmp.marcar(id);
   efAudit(gerar?'financeiro_ligado':'financeiro_suspenso','empresa',id,gerar?'Não gera':'Gera',gerar?'Gera':'Não gera',motivo+` (a partir de ${cfgDataBR(data)})`);
@@ -24020,6 +24020,41 @@ function efLiberarCobranca(e){
   efCarregarTudo=async function(){
     const r=await _o.apply(this,arguments);
     try{ let n=0; efEmpresas().forEach(e=>{ if(efLiberarCobranca(e)){ efEmp.marcar(e.id); n++; } }); if(n){ console.log('EF: cobrança ativada em',n,'empresa(s)'); try{ efRender(); }catch(x){} } }catch(x){ console.warn(x); }
+    return r;
+  };
+})();
+</script>
+
+<script>
+/* 15/12/2026 — NAVSUL (box 39) com "Gera financeiro" ligado e mesmo assim "Não se aplica" em fevereiro/2027.
+   O botão "Gera financeiro" fechava só UMA suspensão aberta; se havia outra (ex.: "Pendente de validação" + "Gratuidade"),
+   a empresa continuava fora da cobrança. Agora fecha todas, corrige as já salvas e mostra o motivo quando não há cobrança. */
+function efPorqueSemCobranca(e, comp){
+  if(!e) return '';
+  const pi=(e.periodos_inativo||[]).find(p=>{ const i=efYM(p.inicio), f=p.fim?efYM(p.fim):''; return i<=comp && (!f||comp<f); });
+  if(pi) return 'Inativa nesta competência'+(p=>p?` (${p})`:'')(pi.motivo||'');
+  const ps=(e.periodos_susp||[]).find(p=>{ const i=efYM(p.inicio), f=p.fim?efYM(p.fim):''; return i<=comp && (!f||comp<f); });
+  if(ps) return 'Financeiro suspenso'+(ps.motivo?` (${ps.motivo})`:'')+(String(ps.inicio).startsWith('0000')?'':` desde ${cfgDataBR(ps.inicio)}`);
+  if(e.data_inicio && comp < efYM(e.data_inicio)) return `Contrato só começa em ${cfgDataBR(e.data_inicio)}`;
+  if(e.data_fim && e.renov_auto===false && comp > efYM(e.data_fim)) return `Contrato venceu em ${cfgDataBR(e.data_fim)} e está sem renovação automática`;
+  if(!(efValorEm(e,comp)>0)) return 'Sem valor nesta competência';
+  if(e.periodicidade==='anual' && !parseInt(e.mes_anuidade,10)) return 'Falta o mês da anuidade';
+  return '';
+}
+function efCorrigirPeriodosAbertos(e){
+  if(!e || e.excluido) return false;
+  let mud=false;
+  const fimDe=lst=>{ const f=(lst||[]).filter(p=>p.fim).map(p=>p.fim).sort().pop(); return f||cfgHoje(); };
+  if(e.gera_fin){ const ab=(e.periodos_susp||[]).filter(p=>!p.fim); if(ab.length){ const f=fimDe(e.periodos_susp); ab.forEach(p=>{ p.fim=f; p.encerrado_por='sistema (gera financeiro ligado)'; }); mud=true; } }
+  if(e.ativo!==false){ const ab=(e.periodos_inativo||[]).filter(p=>!p.fim); if(ab.length){ const f=fimDe(e.periodos_inativo); ab.forEach(p=>{ p.fim=f; p.encerrado_por='sistema (empresa ativa)'; }); mud=true; } }
+  if(mud){ try{ efAudit('correcao_periodos','empresa',e.id,null,null,'Períodos de suspensão/inativação que ficaram abertos com a empresa ativa e gerando financeiro'); }catch(x){} }
+  return mud;
+}
+(function(){
+  const _o=efCarregarTudo;
+  efCarregarTudo=async function(){
+    const r=await _o.apply(this,arguments);
+    try{ let n=0; efEmpresas().forEach(e=>{ if(efCorrigirPeriodosAbertos(e)){ efEmp.marcar(e.id); n++; } }); if(n){ console.log('EF: períodos corrigidos em',n,'empresa(s)'); try{ efRender(); }catch(x){} } }catch(x){ console.warn(x); }
     return r;
   };
 })();
