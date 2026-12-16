@@ -3125,8 +3125,23 @@ planilha com CNPJ + responsável e atualiza, de uma vez, o "Resp. Fiscal" do cad
   <div id="fin-abas" style="display:flex;gap:2px;padding:8px 20px 0;border-bottom:1px solid var(--border);overflow-x:auto;">
     <button class="soc-modo-tab active" data-fin="novos" onclick="finIrAba('novos')">🆕 Contratos novos <span class="nav-badge nb-orange" id="badge-fin" style="display:none">0</span></button>
     <button class="soc-modo-tab" data-fin="competencia" onclick="finIrAba('competencia')">📅 Por competência</button>
+    <button class="soc-modo-tab" data-fin="certificados" onclick="finIrAba('certificados')">🔐 Certificados a pagar</button>
   </div>
   <div class="content" id="fin-corpo" style="overflow-y:auto;padding:16px 28px 28px;"></div>
+</div>
+
+<div class="page" id="page-certificados">
+  <div class="topbar">
+    <div class="topbar-left"><h1>🔐 Certificados Digitais</h1><p>Solicitações ao parceiro · pagamento dia 15 (emitidos de 1 a 14) e dia 1 (emitidos de 15 ao fim do mês) · vencimentos</p></div>
+    <div class="topbar-right"><button class="btn btn-primary" onclick="certNovo()">+ Solicitar certificado</button></div>
+  </div>
+  <div id="cert-abas" style="display:flex;gap:2px;padding:8px 20px 0;border-bottom:1px solid var(--border);overflow-x:auto;">
+    <button class="soc-modo-tab active" data-cert="solic" onclick="certIrAba('solic')">📝 Solicitações</button>
+    <button class="soc-modo-tab" data-cert="venc" onclick="certIrAba('venc')">⏰ Vencimentos <span class="nav-badge nb-orange" id="badge-cert" style="display:none">0</span></button>
+    <button class="soc-modo-tab" data-cert="fech" onclick="certIrAba('fech')">💰 Fechamentos</button>
+    <button class="soc-modo-tab" data-cert="config" id="cert-tab-config" onclick="certIrAba('config')">⚙️ Valores e tipos</button>
+  </div>
+  <div class="content" id="cert-corpo" style="overflow-y:auto;padding:16px 28px 28px;"></div>
 </div>
 
 <div class="page" id="page-endfiscal">
@@ -22375,6 +22390,7 @@ function relDirRender(){
     {id:'badge-ef', mod:'endfiscal', t:'Endereço Fiscal', s:'boxes com pendência financeira'},
     {id:'badge-onb', mod:'onboarding', t:'Onboarding', s:'clientes em entrada'},
     {id:'badge-fin', mod:'financeiro', t:'Financeiro', s:'contratos novos para lançar'},
+    {id:'badge-cert', mod:'certificados', t:'Certificados', s:'vencendo em até 30 dias'},
     {id:'badge-revisao', pg:'revisao', t:'Revisão de contratos', s:'contratos para revisar'},
     {id:'badge-comissoes', pg:'comissoes', t:'Comissões', s:'comissões a pagar'},
   ].map(a=>({...a, n:mnBadgeTxt(a.id)})).filter(a=>a.n);
@@ -23299,6 +23315,7 @@ relDirRender = function(){
     {id:'badge-ef', mod:'endfiscal', t:'Endereço Fiscal', s:'boxes com pendência financeira'},
     {id:'badge-onb', mod:'onboarding', t:'Onboarding', s:'clientes em entrada'},
     {id:'badge-fin', mod:'financeiro', t:'Financeiro', s:'contratos novos para lançar'},
+    {id:'badge-cert', mod:'certificados', t:'Certificados', s:'vencendo em até 30 dias'},
     {id:'badge-revisao', pg:'revisao', t:'Revisão de contratos', s:'contratos para revisar'},
     {id:'badge-comissoes', pg:'comissoes', t:'Comissões', s:'comissões a pagar'},
   ].map(a=>({...a, n:mnBadgeTxt(a.id)})).filter(a=>a.n);
@@ -23823,7 +23840,7 @@ async function finAbrir(){ await finGarantirDados(); finRender(); }
 function finRender(){
   const corpo=document.getElementById('fin-corpo'); if(!corpo) return;
   finAtualizarBadge();
-  corpo.innerHTML = finAba==='competencia' ? finTelaCompetencia() : finTelaNovos();
+  corpo.innerHTML = finAba==='competencia' ? finTelaCompetencia() : finAba==='certificados' ? certTelaFinanceiro() : finTelaNovos();
 }
 function finMesTxt(iso){ const [a,m]=String(iso).split('-'); return REL_MESES_LONGOS[+m-1]+'/'+a; }
 
@@ -24239,6 +24256,390 @@ function efEmpGruposHtml(todas){
 .ef-emp-abas button span{display:inline-block;min-width:20px;margin-left:4px;padding:1px 7px;border-radius:10px;background:var(--bg-input);font-size:11px;}
 .ef-emp-abas button.on{background:#257de0;border-color:#257de0;color:#fff;}
 .ef-emp-abas button.on span{background:rgba(255,255,255,.22);color:#fff;}
+</style>
+<script>
+/* ════════════════════════════════════════════════════════════════════════
+   MÓDULO CERTIFICADOS DIGITAIS — Diogo, 16/12/2026.
+   "Temos uma parceria com outra empresa que emite os certificados dos nossos clientes. Faço pagamento todo dia 1
+   e todo dia 15 (fechamento a cada 15 dias)... as meninas do societário, quando solicitarem, colocam no controle
+   (certificado A1, empresa X) para no fechamento já saber o valor, passar para o financeiro e bater com o controle
+   da outra empresa. E controle de vencimentos: faltando 30 dias alerta amarelo, faltando 15 dias vermelho."
+   Dados: configuracoes/cert_registros, cert_fechamentos, cert_config.
+   ════════════════════════════════════════════════════════════════════════ */
+const certReg  = cfgStore('cert_registros');
+const certFech = cfgStore('cert_fechamentos');
+const certCfg  = cfgStore('cert_config');
+const CERT_TIPOS_PADRAO = [
+  {id:'ecnpj-a1', nome:'e-CNPJ A1', meses:12, custo:0, preco:0},
+  {id:'ecpf-a1',  nome:'e-CPF A1',  meses:12, custo:0, preco:0},
+  {id:'ecnpj-a3', nome:'e-CNPJ A3', meses:36, custo:0, preco:0},
+  {id:'ecpf-a3',  nome:'e-CPF A3',  meses:36, custo:0, preco:0},
+];
+let certAba='solic', certFiltro='todos', certBusca='', certVencFiltro='atencao', certCarregado=false;
+
+// ── registro no menu, hub, usuários e acesso ──
+(function(){
+  try{ if(!ADM_MODULOS.some(m=>m.key==='certificados')){ const i=ADM_MODULOS.findIndex(m=>m.key==='financeiro'); ADM_MODULOS.splice(i<0?ADM_MODULOS.length:i+1,0,{key:'certificados',label:'Certificados Digitais'}); } }catch(e){}
+  try{ if(!MN_MODULOS.some(m=>m.key==='certificados')){ const i=MN_MODULOS.findIndex(m=>m.key==='rh');
+    MN_MODULOS.splice(i<0?MN_MODULOS.length:i,0,{key:'certificados', label:'Certificados', icon:'🔐', sub:'Solicitações, fechamentos e vencimentos', page:'certificados', tabs:'#cert-abas .soc-modo-tab', box:'#cert-abas', badge:'badge-cert'}); } }catch(e){}
+  // quem tem Societário ou Financeiro também acessa Certificados
+  try{ const _a=efAjustarAcessoEF; efAjustarAcessoEF=function(u){ u=_a.apply(this,arguments); if(u&&!u.total&&Array.isArray(u.acesso)&&(u.acesso.includes('societario')||u.acesso.includes('financeiro'))&&!u.acesso.includes('certificados')) u.acesso.push('certificados'); return u; }; }catch(e){}
+})();
+
+// ── utilidades ──
+function certCfgGeral(){ return certCfg.dados.geral || {}; }
+function certTipos(){ const g=certCfgGeral(); return (Array.isArray(g.tipos)&&g.tipos.length)?g.tipos:CERT_TIPOS_PADRAO; }
+function certTipo(id){ return certTipos().find(t=>t.id===id) || null; }
+function certAlertaAmarelo(){ return +certCfgGeral().alerta_amarelo || 30; }
+function certAlertaVermelho(){ return +certCfgGeral().alerta_vermelho || 15; }
+function certParceiro(){ return certCfgGeral().parceiro || 'parceiro'; }
+function certAddMeses(iso, n){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso||'')) return '';
+  let [a,m,d]=iso.split('-').map(Number); m+=n; a+=Math.floor((m-1)/12); m=((m-1)%12+12)%12+1;
+  const ult=new Date(a,m,0).getDate(); return a+'-'+String(m).padStart(2,'0')+'-'+String(Math.min(d,ult)).padStart(2,'0');
+}
+function certDias(iso){ if(!iso) return null; const h=new Date(cfgHoje()+'T12:00:00'), v=new Date(iso+'T12:00:00'); return Math.round((v-h)/86400000); }
+function certNivel(r){ const d=certDias(r.vencimento); if(d===null) return 'sem'; if(d<0) return 'vencido'; if(d<=certAlertaVermelho()) return 'vermelho'; if(d<=certAlertaAmarelo()) return 'amarelo'; return 'ok'; }
+function certNum(v){ return Number(String(v==null?'':v).replace(/[R$\s]/g,'').replace(/\./g,'').replace(',','.'))||0; }
+function certMoedaIn(v){ return v? Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2}) : ''; }
+function certLista(){ return certReg.lista().filter(r=>!r.excluido); }
+function certProxPagamento(base){
+  const h=new Date((base||cfgHoje())+'T12:00:00'), d=h.getDate();
+  if(d<=14) return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-15';
+  const n=new Date(h.getFullYear(), h.getMonth()+1, 1); return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-01';
+}
+function certPendentesFech(ate){ return certLista().filter(r=>r.status==='emitido' && r.parceiro!==false && !r.fechamento_id && (!ate || String(r.emitido_em||'')<=ate)); }
+function certAtivosVenc(){ return certLista().filter(r=>r.status==='emitido' && r.vencimento && !r.renovado_por && !r.nao_renovar); }
+function certAtualizarBadge(){ const b=document.getElementById('badge-cert'); if(!b) return; const n=certAtivosVenc().filter(r=>['vencido','vermelho','amarelo'].includes(certNivel(r))).length; b.textContent=n; b.style.display=n?'inline':'none'; }
+function certPodeConfig(){ return !!(typeof usuarioLogado!=='undefined'&&usuarioLogado&&usuarioLogado.total); }
+async function certGarantir(){ if(certCarregado) return; certCarregado=true; await Promise.all([certReg.carregar(), certFech.carregar(), certCfg.carregar()]); }
+function certIrAba(a){ certAba=a; document.querySelectorAll('#cert-abas .soc-modo-tab').forEach(b=>b.classList.toggle('active', b.dataset.cert===a)); certRender(); }
+async function certAbrir(){ await certGarantir(); const t=document.getElementById('cert-tab-config'); if(t) t.style.display=certPodeConfig()?'':'none'; certRender(); }
+function certRender(){
+  const c=document.getElementById('cert-corpo'); if(!c) return; certAtualizarBadge();
+  c.innerHTML = certAba==='venc'?certTelaVenc() : certAba==='fech'?certTelaFech() : certAba==='config'?certTelaConfig() : certTelaSolic();
+}
+function certStatusPill(r){
+  if(r.status==='cancelado') return `<span class="cert-pill" style="background:var(--bg-input);color:var(--text-muted);">Cancelado</span>`;
+  if(r.status==='solicitado') return `<span class="cert-pill" style="background:rgba(59,130,246,.12);color:#2563eb;">⏳ Aguardando emissão</span>`;
+  return `<span class="cert-pill" style="background:rgba(26,158,92,.12);color:#1a9e5c;">✓ Emitido ${cfgDataBR(r.emitido_em)}</span>`;
+}
+function certVencPill(r){
+  const d=certDias(r.vencimento), n=certNivel(r);
+  if(n==='sem') return '—';
+  const cor={vencido:'#fff;background:#b91c1c',vermelho:'#fff;background:#e5484d',amarelo:'#7a4b00;background:#ffd34d',ok:'#1a9e5c;background:rgba(26,158,92,.12)'}[n];
+  const txt= n==='vencido' ? `Vencido há ${-d} dia(s)` : d===0 ? 'Vence hoje' : `Faltam ${d} dia(s)`;
+  return `<span class="cert-pill" style="color:${cor};font-weight:700;">${txt}</span>`;
+}
+
+// ═════════ SOLICITAÇÕES ═════════
+function certTelaSolic(){
+  const todos=certLista().sort((a,b)=>String(b.solicitado_em||'').localeCompare(String(a.solicitado_em||''))||String(b.criado_em||'').localeCompare(String(a.criado_em||'')));
+  const aguard=todos.filter(r=>r.status==='solicitado');
+  const pend=certPendentesFech(), prox=certProxPagamento();
+  const mes=cfgHoje().slice(0,7), doMes=todos.filter(r=>r.status!=='cancelado'&&String(r.solicitado_em||'').slice(0,7)===mes);
+  const q=finNorm(certBusca);
+  let lst=todos.filter(r=>certFiltro==='todos'?r.status!=='cancelado':r.status===certFiltro);
+  if(q) lst=lst.filter(r=>finNorm(r.cliente+' '+(r.doc||'')+' '+(r.tipo_nome||'')).includes(q));
+  let h=`<div class="rel-kpis">
+    ${relKpi('Aguardando emissão', aguard.length, 'solicitados ao parceiro', aguard.length?'b':'a')}
+    ${relKpi('Próximo pagamento', cfgDataBR(prox), 'fechamento quinzenal')}
+    ${(()=>{ const px=pend.filter(r=>certPagamentoDe(r.emitido_em)===prox); return relKpi('A pagar em '+cfgDataBR(prox), relMoeda(px.reduce((t,r)=>t+(+r.custo||0),0)), px.length+' certificado(s)'+(pend.length>px.length?' · '+(pend.length-px.length)+' de outra quinzena em aberto':''), 'a'); })()}
+    ${relKpi('Solicitados no mês', doMes.length, relMoeda(doMes.reduce((t,r)=>t+(+r.custo||0),0))+' em custo')}
+  </div>
+  <div class="fin-barra"><div class="fin-seg">${[['todos','Todos'],['solicitado','⏳ Aguardando ('+aguard.length+')'],['emitido','✓ Emitidos'],['cancelado','Cancelados']].map(([k,l])=>`<button class="${certFiltro===k?'on':''}" onclick="certFiltro='${k}';certRender()">${l}</button>`).join('')}</div>
+    <input class="form-input" style="max-width:260px;" placeholder="🔎 Buscar cliente, CNPJ/CPF ou tipo" value="${cfgEsc(certBusca)}" oninput="certBusca=this.value;clearTimeout(window._certT);window._certT=setTimeout(()=>{certRender();const i=document.querySelector('#cert-corpo .fin-barra input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
+    <button class="btn btn-ghost" style="margin-left:auto;font-size:12px;" onclick="certExcelLista()">📥 Excel</button></div>`;
+  if(!lst.length) return h+`<div class="rel-card"><div class="rel-vazio">Nenhum certificado ${certFiltro==='solicitado'?'aguardando emissão':'encontrado'}. Clique em <b>+ Solicitar certificado</b> para registrar um pedido.</div></div>`;
+  h+=`<div class="rel-card" style="padding:0;overflow:hidden;"><div class="rel-tab-wrap"><table class="rel-tab fin-tab"><thead><tr><th>Solicitado em</th><th>Cliente</th><th>Tipo</th><th class="num">Valor (parceiro)</th><th>Situação</th><th>Vencimento</th><th>Fechamento</th><th></th></tr></thead><tbody>
+  ${lst.map(r=>{ const f=r.fechamento_id&&certFech.dados[r.fechamento_id];
+    return `<tr${r.status==='cancelado'?' style="opacity:.6"':''}>
+    <td><b>${cfgDataBR(r.solicitado_em)}</b><div class="fin-sub">${cfgEsc(r.solicitado_por||'')}</div></td>
+    <td><b>${cfgEsc(r.cliente)}</b><div class="fin-sub">${cfgEsc(r.doc||'sem CNPJ/CPF')}${r.renovacao_de?' · 🔁 renovação':''}</div></td>
+    <td>${cfgEsc(r.tipo_nome||'—')}<div class="fin-sub">${r.meses?r.meses+' meses':''}</div></td>
+    <td class="num">${r.parceiro===false?'<span class="fin-sub">fora do parceiro</span>':relMoeda(+r.custo||0)}</td>
+    <td>${certStatusPill(r)}</td>
+    <td>${r.vencimento?cfgDataBR(r.vencimento)+'<div>'+(r.status==='emitido'?certVencPill(r):'')+'</div>':'<span class="fin-sub">após emissão</span>'}</td>
+    <td>${f?`<span class="fin-sub">${f.status==='pago'?'✅ pago':'⏳'} pgto ${cfgDataBR(f.data_pagamento)}</span>`:r.status==='emitido'&&r.parceiro!==false?'<span class="fin-sub">em aberto</span>':'—'}</td>
+    <td style="white-space:nowrap;text-align:right;">${r.status==='solicitado'?`<button class="btn btn-primary fin-btn" onclick="certEmitir('${r.id}')">Marcar emitido</button> `:''}${r.status!=='cancelado'&&!f?`<button class="fin-link" onclick="certEditar('${r.id}')">✏️ editar</button> <button class="fin-link" onclick="certCancelar('${r.id}')">✖ cancelar</button>`:''}</td></tr>`; }).join('')}
+  </tbody></table></div></div>`;
+  return h;
+}
+function certFormHtml(r){
+  const tipos=certTipos(), t=certTipo(r.tipo)||tipos[0];
+  const cl=(typeof opClientes!=='undefined'?opClientes:[]).filter(c=>c&&c.ativo!==false).map(c=>`<option value="${cfgEsc(c.nome)}${c.cnpj?' — '+cfgEsc(c.cnpj):''}">`).join('');
+  return `<datalist id="cert-dl-cli">${cl}</datalist><div class="form-grid">
+    ${efCampo('Cliente',`<input class="form-input" id="cf-cli" list="cert-dl-cli" value="${cfgEsc(r.cliente||'')}" placeholder="Digite o nome ou escolha da base" oninput="certFormCliente()">`,true)}
+    ${efCampo('CNPJ / CPF do titular',`<input class="form-input" id="cf-doc" value="${cfgEsc(r.doc||'')}" placeholder="00.000.000/0000-00">`)}
+    ${efCampo('Tipo de certificado',`<select class="form-input" id="cf-tipo" onchange="certFormTipo()">${tipos.map(x=>`<option value="${x.id}"${x.id===(r.tipo||t.id)?' selected':''}>${cfgEsc(x.nome)} · ${x.meses} meses</option>`).join('')}</select>`)}
+    ${efCampo('Data da solicitação',`<input type="date" class="form-input" id="cf-sol" value="${r.solicitado_em||cfgHoje()}">`)}
+    ${efCampo('Valor pago ao parceiro',`<input class="form-input" id="cf-custo" value="${certMoedaIn(r.custo!=null?r.custo:t.custo)}" placeholder="R$ 0,00">`)}
+    ${efCampo('Situação',`<select class="form-input" id="cf-st" onchange="certFormVenc()"><option value="solicitado"${r.status!=='emitido'?' selected':''}>⏳ Solicitado (aguardando emissão)</option><option value="emitido"${r.status==='emitido'?' selected':''}>✓ Já emitido</option></select>`)}
+    ${efCampo('Data de emissão',`<input type="date" class="form-input" id="cf-emi" value="${r.emitido_em||''}" onchange="certFormVenc()">`)}
+    ${efCampo('Validade (meses)',`<input type="number" min="1" class="form-input" id="cf-meses" value="${r.meses||t.meses}" onchange="certFormVenc()">`)}
+    ${efCampo('Vencimento',`<input type="date" class="form-input" id="cf-venc" value="${r.vencimento||''}">`)}
+    ${efCampo('Observação',`<input class="form-input" id="cf-obs" value="${cfgEsc(r.obs||'')}" placeholder="Ex.: titular, protocolo, forma de validação">`,true)}
+  </div>
+  <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:10px;"><input type="checkbox" id="cf-parc" ${r.parceiro===false?'':'checked'}> Emitido pelo parceiro — entra no fechamento quinzenal</label>
+  <div style="font-size:11px;color:var(--text-muted);margin-top:6px;">Para cadastrar só o vencimento de um certificado antigo ou de outro fornecedor, desmarque a opção acima e escolha "Já emitido".</div>`;
+}
+function certFormCliente(){
+  const v=document.getElementById('cf-cli').value, m=v.match(/^(.*) — ([\d./-]+)$/);
+  if(m){ document.getElementById('cf-cli').value=m[1]; document.getElementById('cf-doc').value=m[2]; }
+}
+function certFormTipo(){ const t=certTipo(document.getElementById('cf-tipo').value); if(!t) return; document.getElementById('cf-meses').value=t.meses; if(t.custo) document.getElementById('cf-custo').value=certMoedaIn(t.custo); certFormVenc(); }
+function certFormVenc(){
+  const st=document.getElementById('cf-st').value, emi=document.getElementById('cf-emi');
+  if(st==='emitido' && !emi.value) emi.value=cfgHoje();
+  if(st==='emitido') document.getElementById('cf-venc').value=certAddMeses(emi.value, +document.getElementById('cf-meses').value||12);
+}
+function certNovo(base){
+  if(!certCarregado){ certGarantir().then(()=>certNovo(base)); return; }
+  window._certEdit=null; window._certRenov=base?base.id:null;
+  const r=base?{cliente:base.cliente, doc:base.doc, tipo:base.tipo, obs:'Renovação do certificado que vence em '+cfgDataBR(base.vencimento)}:{};
+  efModal(base?'🔁 Renovar certificado':'📝 Solicitar certificado', base?`${base.cliente} · vence em ${cfgDataBR(base.vencimento)}`:'Registre o pedido feito ao '+certParceiro()+'. O valor entra no fechamento quinzenal quando o certificado for emitido.', certFormHtml(r),
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="certSalvar()">Salvar</button>`, 720);
+}
+function certEditar(id){
+  const r=certReg.dados[id]; if(!r) return; window._certEdit=id; window._certRenov=null;
+  efModal('✏️ Editar certificado', r.cliente, certFormHtml(r), `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="certSalvar()">Salvar</button>`, 720);
+}
+function certSalvar(){
+  const g=id=>document.getElementById(id);
+  const cliente=g('cf-cli').value.trim(); if(!cliente){ mostrarToast('⚠️ Informe o cliente'); return; }
+  const st=g('cf-st').value, emi=g('cf-emi').value;
+  if(st==='emitido' && !emi){ mostrarToast('⚠️ Informe a data de emissão'); return; }
+  const t=certTipo(g('cf-tipo').value)||{};
+  const id=window._certEdit || ('cert-'+Date.now()+'-'+Math.random().toString(36).slice(2,6));
+  const antes=certReg.dados[id]||{};
+  const r={...antes, id, cliente, doc:g('cf-doc').value.trim(), tipo:t.id, tipo_nome:t.nome, meses:+g('cf-meses').value||t.meses||12,
+    custo:certNum(g('cf-custo').value), solicitado_em:g('cf-sol').value||cfgHoje(), status:st, emitido_em:st==='emitido'?emi:'',
+    vencimento:st==='emitido'?(g('cf-venc').value||certAddMeses(emi,+g('cf-meses').value||12)):'', parceiro:g('cf-parc').checked, obs:g('cf-obs').value.trim()};
+  if(!antes.id){ r.criado_em=new Date().toISOString(); r.solicitado_por=cfgUsuario(); if(window._certRenov){ r.renovacao_de=window._certRenov; } }
+  r.alterado_em=new Date().toISOString(); r.alterado_por=cfgUsuario();
+  certReg.dados[id]=r; certReg.marcar(id);
+  if(window._certRenov && certReg.dados[window._certRenov]){ const o=certReg.dados[window._certRenov]; o.renovado_por=id; certReg.marcar(o.id); }
+  efModalFechar(); certRender(); mostrarToast(antes.id?'✅ Certificado atualizado':'✅ Solicitação registrada');
+}
+function certEmitir(id){
+  const r=certReg.dados[id]; if(!r) return; window._certEmitId=id;
+  efModal('✓ Certificado emitido', `${r.cliente} · ${r.tipo_nome}`,
+    `<div class="form-grid">${efCampo('Data de emissão',`<input type="date" class="form-input" id="ce-emi" value="${cfgHoje()}" onchange="document.getElementById('ce-venc').value=certAddMeses(this.value,${r.meses||12});const x=document.getElementById('ce-pg');if(x)x.textContent=cfgDataBR(certPagamentoDe(this.value))">`)}${efCampo('Vencimento',`<input type="date" class="form-input" id="ce-venc" value="${certAddMeses(cfgHoje(), r.meses||12)}">`)}</div>
+     <div style="font-size:11.5px;color:var(--text-muted);margin-top:8px;">${r.parceiro===false?'Este certificado não entra no fechamento do parceiro.':`Entra no fechamento com pagamento em <b id="ce-pg">${cfgDataBR(certPagamentoDe(cfgHoje()))}</b> · ${relMoeda(+r.custo||0)}`}</div>`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="certEmitirOk()">Confirmar emissão</button>`);
+}
+function certEmitirOk(){
+  const r=certReg.dados[window._certEmitId]; if(!r) return;
+  r.status='emitido'; r.emitido_em=document.getElementById('ce-emi').value||cfgHoje(); r.vencimento=document.getElementById('ce-venc').value||certAddMeses(r.emitido_em,r.meses||12);
+  r.emitido_por=cfgUsuario(); certReg.marcar(r.id); efModalFechar(); certRender(); mostrarToast('✅ Emissão registrada');
+}
+function certCancelar(id){
+  const r=certReg.dados[id]; if(!r) return;
+  const m=prompt(`Cancelar o certificado de "${r.cliente}"?\n\nMotivo (opcional):`,''); if(m===null) return;
+  r.status='cancelado'; r.cancelado_em=new Date().toISOString(); r.cancelado_por=cfgUsuario(); r.cancel_motivo=m.trim();
+  if(r.renovacao_de && certReg.dados[r.renovacao_de] && certReg.dados[r.renovacao_de].renovado_por===id){ delete certReg.dados[r.renovacao_de].renovado_por; certReg.marcar(r.renovacao_de); }
+  certReg.marcar(id); certRender();
+}
+
+// ═════════ VENCIMENTOS ═════════
+function certTelaVenc(){
+  const at=certAtivosVenc(), niv=r=>certNivel(r);
+  const venc=at.filter(r=>niv(r)==='vencido'), verm=at.filter(r=>niv(r)==='vermelho'), amar=at.filter(r=>niv(r)==='amarelo'), ok=at.filter(r=>niv(r)==='ok');
+  const q=finNorm(certBusca);
+  let lst = certVencFiltro==='todos'?at : certVencFiltro==='vencido'?venc : certVencFiltro==='vermelho'?verm : certVencFiltro==='amarelo'?amar : certVencFiltro==='ok'?ok : [...venc,...verm,...amar];
+  if(q) lst=lst.filter(r=>finNorm(r.cliente+' '+(r.doc||'')).includes(q));
+  lst=lst.slice().sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento)));
+  const card=(k,t,n,sub,cls)=>`<button class="cert-kpi ${cls} ${certVencFiltro===k?'on':''}" onclick="certVencFiltro='${k}';certRender()"><div class="l">${t}</div><div class="v">${n}</div><div class="s">${sub}</div></button>`;
+  let h=`<div class="cert-kpis">
+    ${card('vencido','Vencidos',venc.length,'renovar com urgência','k-venc')}
+    ${card('vermelho','Vencem em até '+certAlertaVermelho()+' dias',verm.length,'hora de renovar','k-verm')}
+    ${card('amarelo','Vencem em '+(certAlertaVermelho()+1)+' a '+certAlertaAmarelo()+' dias',amar.length,'avisar o cliente','k-amar')}
+    ${card('ok','Em dia',ok.length,'mais de '+certAlertaAmarelo()+' dias','k-ok')}
+  </div>
+  <div class="fin-barra"><div class="fin-seg">${[['atencao','⚠️ Precisam de atenção ('+(venc.length+verm.length+amar.length)+')'],['todos','Todos ('+at.length+')']].map(([k,l])=>`<button class="${certVencFiltro===k?'on':''}" onclick="certVencFiltro='${k}';certRender()">${l}</button>`).join('')}</div>
+    <input class="form-input" style="max-width:260px;" placeholder="🔎 Buscar cliente ou CNPJ/CPF" value="${cfgEsc(certBusca)}" oninput="certBusca=this.value;clearTimeout(window._certT);window._certT=setTimeout(()=>{certRender();const i=document.querySelector('#cert-corpo .fin-barra input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
+    <button class="btn btn-ghost" style="margin-left:auto;font-size:12px;" onclick="certExcelVenc()">📥 Excel</button></div>`;
+  if(!lst.length) return h+`<div class="rel-card"><div class="rel-vazio">${certVencFiltro==='atencao'?'🎉 Nenhum certificado vencendo nos próximos '+certAlertaAmarelo()+' dias.':'Nenhum certificado nesse filtro.'}</div></div>`;
+  h+=`<div class="rel-card" style="padding:0;overflow:hidden;"><div class="rel-tab-wrap"><table class="rel-tab fin-tab"><thead><tr><th>Cliente</th><th>Tipo</th><th>Emitido em</th><th>Vence em</th><th>Prazo</th><th></th></tr></thead><tbody>
+  ${lst.map(r=>{ const n=certNivel(r); return `<tr class="cert-row-${n}">
+    <td><b>${cfgEsc(r.cliente)}</b><div class="fin-sub">${cfgEsc(r.doc||'')}</div></td><td>${cfgEsc(r.tipo_nome||'—')}</td><td>${cfgDataBR(r.emitido_em)}</td><td><b>${cfgDataBR(r.vencimento)}</b></td><td>${certVencPill(r)}</td>
+    <td style="white-space:nowrap;text-align:right;"><button class="btn btn-primary fin-btn" onclick="certNovo(certReg.dados['${r.id}'])">🔁 Renovar</button> <button class="fin-link" onclick="certNaoRenovar('${r.id}')" title="Tira dos alertas (ex.: cliente saiu ou renovou com outro fornecedor)">não renovar</button></td></tr>`; }).join('')}
+  </tbody></table></div></div>
+  <div class="fin-nota">🟡 Amarelo: faltam até ${certAlertaAmarelo()} dias · 🔴 Vermelho: faltam até ${certAlertaVermelho()} dias. Ao clicar em <b>Renovar</b>, abre uma nova solicitação; quando ela for salva, o certificado antigo sai dos alertas.</div>`;
+  return h;
+}
+function certNaoRenovar(id){
+  const r=certReg.dados[id]; if(!r) return;
+  const m=prompt(`Tirar "${r.cliente}" dos alertas de vencimento?\n\nMotivo (ex.: cliente saiu, renovou com outro fornecedor):`,''); if(m===null) return;
+  r.nao_renovar=true; r.nao_renovar_motivo=m.trim(); r.nao_renovar_por=cfgUsuario(); r.nao_renovar_em=new Date().toISOString(); certReg.marcar(id); certRender();
+}
+
+// ═════════ FECHAMENTOS ═════════
+// Regra (Diogo, 16/12/2026): emitidos do dia 1 ao 14 → pagamento dia 15 do mesmo mês;
+// emitidos do dia 15 ao último dia do mês → pagamento dia 1 do mês seguinte.
+function certPagamentoDe(iso){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso||'')) return '';
+  const [a,m,d]=iso.split('-').map(Number);
+  if(d<=14) return a+'-'+String(m).padStart(2,'0')+'-15';
+  const n=new Date(a,m,1); return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-01';
+}
+function certPeriodoDe(pg){
+  const [a,m,d]=pg.split('-').map(Number);
+  if(d===15) return [a+'-'+String(m).padStart(2,'0')+'-01', a+'-'+String(m).padStart(2,'0')+'-14'];
+  const ant=new Date(a,m-2,1), ult=new Date(a,m-1,0).getDate(), ym=ant.getFullYear()+'-'+String(ant.getMonth()+1).padStart(2,'0');
+  return [ym+'-15', ym+'-'+String(ult).padStart(2,'0')];
+}
+function certGruposPendentes(){
+  const g={}; certPendentesFech().forEach(r=>{ const pg=certPagamentoDe(r.emitido_em)||'sem-data'; (g[pg]=g[pg]||[]).push(r); });
+  return Object.keys(g).sort().map(pg=>({pg, itens:g[pg].sort((a,b)=>String(a.emitido_em).localeCompare(String(b.emitido_em)))}));
+}
+function certTelaFech(){
+  const grupos=certGruposPendentes(), hoje=cfgHoje();
+  const fs=certFech.lista().filter(f=>!f.excluido).sort((a,b)=>String(b.data_pagamento).localeCompare(String(a.data_pagamento))||String(b.criado_em).localeCompare(String(a.criado_em)));
+  const aguard=fs.filter(f=>f.status!=='pago');
+  let h=`<div class="fin-nota" style="margin:0 0 12px;">📅 <b>Regra de pagamento:</b> emitidos do dia 1 ao 14 → pagamento no <b>dia 15</b>; emitidos do dia 15 ao fim do mês → pagamento no <b>dia 1</b> do mês seguinte.</div>`;
+  if(!grupos.length) h+=`<div class="rel-card"><div class="rel-card-h"><div><h3>Em aberto</h3><p>Nenhum certificado emitido aguardando fechamento.</p></div></div></div>`;
+  grupos.forEach(({pg,itens})=>{
+    const tot=itens.reduce((t,r)=>t+(+r.custo||0),0), [de,ate]=pg==='sem-data'?['','']:certPeriodoDe(pg), aberto=ate&&ate>=hoje;
+    h+=`<div class="rel-card"><div class="rel-card-h"><div><h3>Pagamento ${cfgDataBR(pg)} ${aberto?'<span class="cert-pill" style="background:rgba(59,130,246,.12);color:#2563eb;margin-left:6px;">quinzena em andamento</span>':pg<hoje?'<span class="cert-pill" style="background:rgba(229,72,77,.12);color:#e5484d;margin-left:6px;">data de pagamento já passou</span>':''}</h3>
+      <p>Emitidos de ${cfgDataBR(de)} a ${cfgDataBR(ate)} · ${itens.length} certificado(s) · <b>${relMoeda(tot)}</b></p></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-ghost" style="font-size:12px;" onclick="certExcelItens(certGruposPendentes().find(g=>g.pg==='${pg}').itens,'Certificados_pagamento_${pg}')">📥 Excel para conferir</button>
+      <button class="btn btn-primary" onclick="certFechar('${pg}')">Fechar e enviar ao financeiro</button></div></div>
+      ${relTabela([{t:'Emitido em'},{t:'Cliente'},{t:'CNPJ/CPF'},{t:'Tipo'},{t:'Solicitado por'},{t:'Valor',num:true}], itens.map(r=>[cfgDataBR(r.emitido_em),`<b>${cfgEsc(r.cliente)}</b>`,cfgEsc(r.doc||'—'),cfgEsc(r.tipo_nome||'—'),cfgEsc(r.solicitado_por||'—'),relMoeda(+r.custo||0)]))}
+      ${aberto?'<div class="fin-sub" style="margin-top:6px;">A quinzena ainda não terminou — certificados emitidos até '+cfgDataBR(ate)+' ainda entram aqui. O ideal é fechar depois do dia '+ate.slice(8)+'.</div>':''}</div>`;
+  });
+  h+=`<div class="rel-card"><div class="rel-card-h"><div><h3>Fechamentos</h3><p>${aguard.length} aguardando pagamento · ${relMoeda(aguard.reduce((t,f)=>t+(+f.total||0),0))}</p></div></div>
+    ${fs.length?certTabelaFech(fs,true):'<div class="rel-vazio">Nenhum fechamento ainda.</div>'}</div>`;
+  return h;
+}
+function certTabelaFech(fs, podeReabrir){
+  return `<div class="rel-tab-wrap"><table class="rel-tab fin-tab"><thead><tr><th>Pagamento</th><th>Período (emissões)</th><th class="num">Certificados</th><th class="num">Total</th><th>Situação</th><th></th></tr></thead><tbody>
+  ${fs.map(f=>`<tr><td><b>${cfgDataBR(f.data_pagamento)}</b><div class="fin-sub">fechado por ${cfgEsc(f.por||'')} em ${cfgDataBR(f.criado_em)}</div></td>
+    <td>${cfgDataBR(f.de)} a ${cfgDataBR(f.ate)}</td><td class="num">${(f.itens||[]).length}</td><td class="num"><b>${relMoeda(+f.total||0)}</b></td>
+    <td>${f.status==='pago'?`<span class="fin-ok">✅ Pago</span><div class="fin-sub">${cfgEsc(f.pago_por||'')} · ${cfgDataBR(f.pago_em)}</div>`:'<span class="cert-pill" style="background:rgba(217,119,6,.12);color:#b45309;">⏳ Aguardando pagamento</span>'}</td>
+    <td style="white-space:nowrap;text-align:right;"><button class="fin-link" onclick="certVerFech('${f.id}')">👁 itens</button> <button class="fin-link" onclick="certExcelItens((certFech.dados['${f.id}'].itens||[]).map(i=>certReg.dados[i]).filter(Boolean),'Fechamento_certificados_${f.data_pagamento}')">📥 Excel</button>
+      ${f.status!=='pago'?` <button class="btn btn-primary fin-btn" onclick="certPagar('${f.id}')">Marcar pago</button>${podeReabrir?` <button class="fin-link" onclick="certReabrir('${f.id}')">↩️ reabrir</button>`:''}`:''}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+function certFechar(pg){
+  const g=certGruposPendentes().find(x=>x.pg===pg); if(!g||!g.itens.length) return;
+  const pend=g.itens, tot=pend.reduce((t,r)=>t+(+r.custo||0),0);
+  const [de0,ate0]=pg==='sem-data'?['','']:certPeriodoDe(pg);
+  if(ate0 && ate0>=cfgHoje() && !confirm(`A quinzena só termina em ${cfgDataBR(ate0)}. Certificados emitidos até lá deveriam entrar neste pagamento.\n\nFechar mesmo assim?`)) return;
+  if(!confirm(`Fechar ${pend.length} certificado(s) — ${relMoeda(tot)} — com pagamento em ${cfgDataBR(pg)}?\n\nO fechamento vai aparecer para o Financeiro em "Financeiro → Certificados a pagar".`)) return;
+  const id='fech-'+pg+'-'+Date.now().toString(36);
+  certFech.dados[id]={id, data_pagamento:pg, de:de0||pend[0].emitido_em, ate:ate0||pend[pend.length-1].emitido_em, itens:pend.map(r=>r.id), total:Math.round(tot*100)/100, status:'aguardando', por:cfgUsuario(), criado_em:new Date().toISOString()};
+  certFech.marcar(id);
+  pend.forEach(r=>{ r.fechamento_id=id; certReg.marcar(r.id); });
+  certRender(); mostrarToast('✅ Fechamento enviado ao financeiro');
+}
+function certReabrir(id){
+  const f=certFech.dados[id]; if(!f||f.status==='pago') return;
+  if(!confirm('Reabrir este fechamento? Os certificados voltam para "em aberto".')) return;
+  (f.itens||[]).forEach(i=>{ const r=certReg.dados[i]; if(r&&r.fechamento_id===id){ delete r.fechamento_id; certReg.marcar(i); } });
+  f.excluido=true; f.reaberto_por=cfgUsuario(); f.reaberto_em=new Date().toISOString(); certFech.marcar(id); certRender();
+}
+function certPagar(id){
+  const f=certFech.dados[id]; if(!f) return;
+  const d=prompt(`Confirmar pagamento de ${relMoeda(+f.total||0)} ao ${certParceiro()}?\n\nData do pagamento (dd/mm/aaaa):`, cfgDataBR(cfgHoje())); if(d===null) return;
+  const m=d.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/); const iso=m?`${m[3]}-${m[2]}-${m[1]}`:cfgHoje();
+  f.status='pago'; f.pago_em=iso; f.pago_por=cfgUsuario(); certFech.marcar(id);
+  certRender(); try{ finRender(); }catch(e){} mostrarToast('✅ Pagamento registrado');
+}
+function certVerFech(id){
+  const f=certFech.dados[id]; if(!f) return; const it=(f.itens||[]).map(i=>certReg.dados[i]).filter(Boolean);
+  efModal('Fechamento · pagamento '+cfgDataBR(f.data_pagamento), `${it.length} certificado(s) · ${relMoeda(+f.total||0)}`,
+    relTabela([{t:'Emitido em'},{t:'Cliente'},{t:'CNPJ/CPF'},{t:'Tipo'},{t:'Valor',num:true}], it.map(r=>[cfgDataBR(r.emitido_em),`<b>${cfgEsc(r.cliente)}</b>`,cfgEsc(r.doc||'—'),cfgEsc(r.tipo_nome||'—'),relMoeda(+r.custo||0)])),
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Fechar</button>`, 760);
+}
+
+// ═════════ CONFIGURAÇÕES ═════════
+function certTelaConfig(){
+  if(!certPodeConfig()) return '<div class="rel-card"><div class="rel-vazio">Só gestores alteram os valores.</div></div>';
+  const g=certCfgGeral(), tipos=certTipos();
+  return `<div class="rel-card"><div class="rel-card-h"><div><h3>Tipos de certificado e valores</h3><p>O valor do parceiro já vem preenchido na solicitação (dá para alterar caso a caso).</p></div></div>
+    <table class="rel-tab"><thead><tr><th>Nome</th><th>Validade (meses)</th><th>Valor pago ao parceiro</th><th></th></tr></thead><tbody id="cert-cfg-tipos">
+    ${tipos.map((t,i)=>`<tr data-id="${cfgEsc(t.id)}"><td><input class="form-input" data-k="nome" value="${cfgEsc(t.nome)}"></td><td><input class="form-input" data-k="meses" type="number" min="1" value="${t.meses}" style="max-width:110px;"></td><td><input class="form-input" data-k="custo" value="${certMoedaIn(t.custo)}" placeholder="R$ 0,00" style="max-width:140px;"></td><td><button class="fin-link" onclick="this.closest('tr').remove()">🗑 remover</button></td></tr>`).join('')}
+    </tbody></table>
+    <button class="btn btn-ghost" style="font-size:12px;margin-top:8px;" onclick="certCfgNovaLinha()">+ Tipo</button></div>
+  <div class="rel-card"><div class="rel-card-h"><div><h3>Parceiro e alertas</h3></div></div><div class="form-grid" style="grid-template-columns:repeat(3,1fr);">
+    ${efCampo('Nome do parceiro',`<input class="form-input" id="cc-parc" value="${cfgEsc(g.parceiro||'')}" placeholder="Ex.: Certificadora X">`)}
+    ${efCampo('Alerta amarelo (dias antes)',`<input type="number" class="form-input" id="cc-am" value="${certAlertaAmarelo()}">`)}
+    ${efCampo('Alerta vermelho (dias antes)',`<input type="number" class="form-input" id="cc-vm" value="${certAlertaVermelho()}">`)}</div>
+    <button class="btn btn-primary" style="margin-top:14px;" onclick="certCfgSalvar()">Salvar</button></div>`;
+}
+function certCfgNovaLinha(){ const tb=document.getElementById('cert-cfg-tipos'); const tr=document.createElement('tr'); tr.dataset.id='t-'+Date.now(); tr.innerHTML=`<td><input class="form-input" data-k="nome" placeholder="Ex.: e-CNPJ A1 em nuvem"></td><td><input class="form-input" data-k="meses" type="number" min="1" value="12" style="max-width:110px;"></td><td><input class="form-input" data-k="custo" placeholder="R$ 0,00" style="max-width:140px;"></td><td><button class="fin-link" onclick="this.closest('tr').remove()">🗑 remover</button></td>`; tb.appendChild(tr); }
+function certCfgSalvar(){
+  const tipos=[...document.querySelectorAll('#cert-cfg-tipos tr')].map(tr=>{ const v=k=>tr.querySelector(`[data-k="${k}"]`).value; return {id:tr.dataset.id, nome:v('nome').trim(), meses:+v('meses')||12, custo:certNum(v('custo'))}; }).filter(t=>t.nome);
+  if(!tipos.length){ mostrarToast('⚠️ Cadastre pelo menos um tipo'); return; }
+  certCfg.dados.geral={...(certCfg.dados.geral||{}), id:'geral', tipos, parceiro:document.getElementById('cc-parc').value.trim(), alerta_amarelo:+document.getElementById('cc-am').value||30, alerta_vermelho:+document.getElementById('cc-vm').value||15, por:cfgUsuario()};
+  certCfg.marcar('geral'); certRender(); mostrarToast('✅ Configurações salvas');
+}
+
+// ═════════ EXCEL ═════════
+function certLinhas(lst){ return lst.map(r=>({'Solicitado em':cfgDataBR(r.solicitado_em),'Cliente':r.cliente||'','CNPJ/CPF':r.doc||'','Tipo':r.tipo_nome||'','Validade (meses)':r.meses||'','Situação':r.status,'Emitido em':r.emitido_em?cfgDataBR(r.emitido_em):'','Vencimento':r.vencimento?cfgDataBR(r.vencimento):'','Valor parceiro':r.parceiro===false?'':(+r.custo||0),'Solicitado por':r.solicitado_por||'','Fechamento (pagamento)':r.fechamento_id&&certFech.dados[r.fechamento_id]?cfgDataBR(certFech.dados[r.fechamento_id].data_pagamento):'','Observação':r.obs||''})); }
+function certExcelLista(){ relExcel('Certificados_solicitacoes.xlsx',[{nome:'Certificados', linhas:certLinhas(certLista())}]); }
+function certExcelItens(lst,nome){ relExcel(nome+'.xlsx',[{nome:'Certificados', linhas:certLinhas(lst)}]); }
+function certExcelVenc(){ relExcel('Certificados_vencimentos.xlsx',[{nome:'Vencimentos', linhas:certAtivosVenc().sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento))).map(r=>({'Cliente':r.cliente,'CNPJ/CPF':r.doc||'','Tipo':r.tipo_nome||'','Emitido em':cfgDataBR(r.emitido_em),'Vencimento':cfgDataBR(r.vencimento),'Dias restantes':certDias(r.vencimento)}))}]); }
+
+// ═════════ FINANCEIRO → aba Certificados ═════════
+function certTelaFinanceiro(){
+  if(!certCarregado){ certGarantir().then(()=>{ if(finAba==='certificados') finRender(); }); return '<div class="rel-vazio">Carregando…</div>'; }
+  const fs=certFech.lista().filter(f=>!f.excluido).sort((a,b)=>String(b.data_pagamento).localeCompare(String(a.data_pagamento)));
+  const ag=fs.filter(f=>f.status!=='pago');
+  return `<div class="rel-kpis">${relKpi('A pagar ao parceiro', relMoeda(ag.reduce((t,f)=>t+(+f.total||0),0)), ag.length+' fechamento(s) aguardando', ag.length?'b':'a')}${relKpi('Próximo pagamento', cfgDataBR(certProxPagamento()), 'dias 1 e 15')}</div>
+    <div class="rel-card" style="padding:0;overflow:hidden;">${fs.length?certTabelaFech(fs,false):'<div class="rel-vazio">Nenhum fechamento de certificados ainda.</div>'}</div>
+    <div class="fin-nota">ℹ️ Os fechamentos são feitos pelo Societário em Certificados → Fechamentos. Aqui o financeiro confere os itens e marca como pago.</div>`;
+}
+
+// ═════════ ALERTA AO ENTRAR (1x por dia) ═════════
+function certAlertaLogin(){
+  try{
+    if(!mnTemAcesso('certificados')) return;
+    const k='cert_alerta_'+((usuarioLogado&&usuarioLogado.usuario)||'')+'_'+cfgHoje();
+    if(localStorage.getItem(k)) return;
+    certGarantir().then(()=>{
+      const lst=certAtivosVenc().filter(r=>['vencido','vermelho','amarelo'].includes(certNivel(r))).sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento)));
+      certAtualizarBadge(); if(!lst.length) return;
+      try{ localStorage.setItem(k,'1'); }catch(e){}
+      const temVerm=lst.some(r=>certNivel(r)!=='amarelo');
+      efModal(`${temVerm?'🔴':'🟡'} Certificados digitais vencendo`, `${lst.length} certificado(s) vencem nos próximos ${certAlertaAmarelo()} dias ou já venceram`,
+        `<div class="cert-alerta-lst">${lst.slice(0,12).map(r=>`<div class="cert-al cert-al-${certNivel(r)}"><div><b>${cfgEsc(r.cliente)}</b><div class="fin-sub">${cfgEsc(r.tipo_nome||'')} · vence ${cfgDataBR(r.vencimento)}</div></div>${certVencPill(r)}</div>`).join('')}${lst.length>12?`<div class="fin-sub" style="margin-top:6px;">e mais ${lst.length-12}…</div>`:''}</div>`,
+        `<button class="btn btn-ghost" onclick="efModalFechar()">Depois</button><button class="btn btn-primary" onclick="efModalFechar();mnEntrar('certificados');setTimeout(()=>certIrAba('venc'),300)">Ver vencimentos</button>`, 560);
+    });
+  }catch(e){ console.warn(e); }
+}
+
+// ═════════ ganchos ═════════
+(function(){
+  // a janela de avisos precisa ficar acima do Hub: move para o <body>
+  try{ const m=document.getElementById('modal-ef-acao'); if(m && m.parentElement!==document.body) document.body.appendChild(m); }catch(e){}
+  const _nav=navegar;
+  navegar=function(pagina){ const r=_nav.apply(this, arguments); if(pagina==='certificados'){ const p=document.getElementById('page-certificados'); if(p&&p.classList.contains('active')) certAbrir(); } return r; };
+  if(typeof renderHubModulos==='function'){ const _h=renderHubModulos; renderHubModulos=function(){ const r=_h.apply(this,arguments); setTimeout(certAlertaLogin,1500); return r; }; }
+  setInterval(()=>{ try{ if(certCarregado) certAtualizarBadge(); }catch(e){} }, 60000);
+})();
+</script>
+<style>
+#modal-ef-acao{z-index:100000 !important;}
+.cert-pill{display:inline-block;padding:3px 9px;border-radius:12px;font-size:11.5px;font-weight:600;white-space:nowrap;}
+.cert-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px;}
+.cert-kpi{text-align:left;border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--bg-card);cursor:pointer;font-family:inherit;color:var(--text-primary);border-top-width:4px;}
+.cert-kpi .l{font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-muted);}
+.cert-kpi .v{font-size:28px;font-weight:800;margin:4px 0 2px;}
+.cert-kpi .s{font-size:11.5px;color:var(--text-muted);}
+.cert-kpi.k-venc{border-top-color:#b91c1c;} .cert-kpi.k-venc .v{color:#b91c1c;}
+.cert-kpi.k-verm{border-top-color:#e5484d;} .cert-kpi.k-verm .v{color:#e5484d;}
+.cert-kpi.k-amar{border-top-color:#f5b400;} .cert-kpi.k-amar .v{color:#b7791f;}
+.cert-kpi.k-ok{border-top-color:#1a9e5c;} .cert-kpi.k-ok .v{color:#1a9e5c;}
+.cert-kpi.on{box-shadow:0 0 0 2px #257de0;}
+.cert-row-vencido td{background:rgba(185,28,28,.07);} .cert-row-vermelho td{background:rgba(229,72,77,.07);} .cert-row-amarelo td{background:rgba(255,211,77,.14);}
+.cert-lbl{display:flex;flex-direction:column;font-size:10.5px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.4px;gap:3px;}
+.cert-total{font-size:13px;margin:2px 0 10px;color:var(--text-soft);}
+.cert-alerta-lst{display:flex;flex-direction:column;gap:6px;}
+.cert-al{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;border-left:4px solid;}
+.cert-al-amarelo{background:rgba(255,211,77,.18);border-color:#f5b400;} .cert-al-vermelho{background:rgba(229,72,77,.1);border-color:#e5484d;} .cert-al-vencido{background:rgba(185,28,28,.1);border-color:#b91c1c;}
+@media(max-width:900px){.cert-kpis{grid-template-columns:repeat(2,1fr);}}
 </style>
 </body>
 </html>
