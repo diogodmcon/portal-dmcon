@@ -3125,6 +3125,7 @@ planilha com CNPJ + responsável e atualiza, de uma vez, o "Resp. Fiscal" do cad
   <div id="fin-abas" style="display:flex;gap:2px;padding:8px 20px 0;border-bottom:1px solid var(--border);overflow-x:auto;">
     <button class="soc-modo-tab active" data-fin="novos" onclick="finIrAba('novos')">🆕 Contratos novos <span class="nav-badge nb-orange" id="badge-fin" style="display:none">0</span></button>
     <button class="soc-modo-tab" data-fin="competencia" onclick="finIrAba('competencia')">📅 Por competência</button>
+    <button class="soc-modo-tab" data-fin="revisar" onclick="finIrAba('revisar')">🔁 Revisar contratos <span class="nav-badge nb-orange" id="badge-fin-rev" style="display:none">0</span></button>
     <button class="soc-modo-tab" data-fin="certificados" onclick="finIrAba('certificados')">🔐 Certificados a pagar</button>
   </div>
   <div class="content" id="fin-corpo" style="overflow-y:auto;padding:16px 28px 28px;"></div>
@@ -23859,7 +23860,7 @@ function finTelaNovos(){
     ${relKpi('Aguardando lançamento', pend.length, pend.length?'contratos novos ainda não lançados no sistema financeiro':'tudo lançado ✅', pend.length?'b':'a')}
     ${relKpi('Entraram em '+REL_MESES_LONGOS[+mesAt.slice(5)-1].toLowerCase(), entrMes.length, 'pelo início do contrato', 'a')}
     ${relKpi('Lançados neste mês', lancMes.length, 'marcados pelo financeiro')}
-    ${relKpi('Honorário dos pendentes', relMoeda0(pend.reduce((t,x)=>t+hon(x.c),0)), 'mensal · conforme o Comercial')}
+    ${relKpi('Honorário dos pendentes', relMoeda0(pend.reduce((t,x)=>t+hon(x.c),0)), 'mensal · do cadastro do cliente')}
   </div>
   <div class="fin-barra">
     <div class="fin-seg">${[['pendentes','⏳ Aguardando ('+pend.length+')'],['lancados','✅ Lançados'],['todos','Todos']].map(([k,l])=>`<button class="${finFiltro===k?'on':''}" onclick="finFiltro='${k}';finRender()">${l}</button>`).join('')}</div>
@@ -23871,7 +23872,7 @@ function finTelaNovos(){
     return h;
   }
   h+=`<div class="rel-card" style="padding:0;overflow:hidden;"><div class="rel-tab-wrap"><table class="rel-tab fin-tab"><thead><tr>
-    <th>Início do contrato</th><th>Cliente</th><th>Cidade/UF</th><th>Regime</th><th>Comercial / indicação</th><th class="num">Honorário (Comercial)</th><th>Situação no financeiro</th></tr></thead><tbody>
+    <th>Início do contrato</th><th>Cliente</th><th>Cidade/UF</th><th>Regime</th><th>Comercial / indicação</th><th class="num">Honorário mensal</th><th>Situação no financeiro</th></tr></thead><tbody>
     ${lst.map(x=>{ const c=x.c, s=finStatus(c), v=hon(c), k=finChave(c), fut=x.iso>hoje;
       const sit = s&&s.lancado
         ? `<div class="fin-ok">✅ Lançado</div><div class="fin-sub">${cfgEsc(s.por||'')} · ${cfgDataBR(s.em)}${s.obs?`<br>📝 ${cfgEsc(s.obs)}`:''}</div><button class="fin-link" onclick="finDesfazer('${cfgEsc(k)}')">↩️ desfazer</button>`
@@ -23883,10 +23884,10 @@ function finTelaNovos(){
         <td>${cfgEsc(c.cidade||'—')}${c.uf?'/'+cfgEsc(c.uf):''}</td>
         <td>${cfgEsc(c.regime||'—')}</td>
         <td>${cfgEsc(c.comercial||'—')}${c.indicacao?`<div class="fin-sub">ind.: ${cfgEsc(c.indicacao)}</div>`:''}</td>
-        <td class="num">${v?relMoeda(v):'<span class="fin-sub">não encontrado</span>'}</td>
+        <td class="num">${ccCelulaFin(c)}</td>
         <td>${sit}</td></tr>`; }).join('')}
   </tbody></table></div></div>
-  <div class="fin-nota">ℹ️ Aparecem aqui os clientes da base de Clientes com <b>início do contrato</b> a partir de ${cfgDataBR(corte)}. O honorário vem da venda fechada no Comercial (mesmo CNPJ ou nome) — confira com o contrato antes de lançar.</div>`;
+  <div class="fin-nota">ℹ️ Aparecem aqui os clientes da base de Clientes com <b>início do contrato</b> a partir de ${cfgDataBR(corte)}. O honorário vem do cadastro do cliente (obrigatório junto com o contrato); para clientes antigos sem valor, usa a venda fechada no Comercial.</div>`;
   return h;
 }
 function finMarcar(k){
@@ -23934,7 +23935,7 @@ function finTelaCompetencia(){
     ${relKpi('Saídas em '+ano, tS, 'registradas no Societário')}
     ${relKpi('Saldo do ano', (tE-tS>0?'+':'')+(tE-tS), 'entradas − saídas', tE-tS>=0?'a':'b')}
     ${relKpi('Média de entradas', media.toLocaleString('pt-BR',{maximumFractionDigits:1}), 'por mês com entrada')}
-    ${relKpi('Honorário novo no ano', relMoeda0(tH), 'mensal · conforme o Comercial')}
+    ${relKpi('Honorário novo no ano', relMoeda0(tH), 'mensal · do cadastro do cliente')}
     ${relKpi('Clientes ativos hoje', ativos, 'base de Clientes')}
   </div>
   <div class="rel-card"><div class="rel-card-h"><div><h3>Entradas e saídas por competência</h3><p>Competência = mês do início do contrato. Saídas pelo último mês de competência informado no Societário.</p></div></div>
@@ -23942,7 +23943,7 @@ function finTelaCompetencia(){
       tip:i=>{ const r=rs[i]; return (r.ent.length||r.sai.length)?`${REL_MESES_LONGOS[i]}/${ano}: ${r.ent.length} entrada(s) · ${r.sai.length} saída(s)`:''; }})}
   </div>
   <div class="rel-card" style="padding:0;overflow:hidden;"><div class="rel-tab-wrap"><table class="rel-tab fin-tab fin-comp"><thead><tr>
-    <th>Competência</th><th class="num">Entradas</th><th class="num">Lançadas no financeiro</th><th class="num">Aguardando</th><th class="num">Saídas</th><th class="num">Saldo</th><th class="num">Honorário novo (Comercial)</th></tr></thead><tbody>
+    <th>Competência</th><th class="num">Entradas</th><th class="num">Lançadas no financeiro</th><th class="num">Aguardando</th><th class="num">Saídas</th><th class="num">Saldo</th><th class="num">Honorário novo</th></tr></thead><tbody>
     ${rs.map(r=>{ const sel=finMesSel===r.m; const sal=r.ent.length-r.sai.length;
       return `<tr class="${sel?'fin-sel':''}" onclick="finMesSel=${sel?'null':r.m};finRender()" style="cursor:pointer;" title="Clique para ver os clientes">
         <td><b>${REL_MESES_LONGOS[r.m-1]}/${ano}</b></td>
@@ -23957,7 +23958,7 @@ function finTelaCompetencia(){
     const r=rs[finMesSel-1];
     h+=`<div class="rel-card"><div class="rel-card-h"><div><h3>${REL_MESES_LONGOS[r.m-1]}/${ano} — clientes da competência</h3><p>${r.ent.length} entrada(s) e ${r.sai.length} saída(s).</p></div>
       <button class="btn btn-ghost" style="font-size:12px;" onclick="finExcelMes(${ano},${r.m})">📥 Excel do mês</button></div>
-      ${relTabela([{t:'Início'},{t:'Cliente'},{t:'CNPJ'},{t:'Cidade/UF'},{t:'Regime'},{t:'Honorário (Comercial)',num:true},{t:'Financeiro'}],
+      ${relTabela([{t:'Início'},{t:'Cliente'},{t:'CNPJ'},{t:'Cidade/UF'},{t:'Regime'},{t:'Honorário mensal',num:true},{t:'Financeiro'}],
         r.ent.sort((a,b)=>a.iso.localeCompare(b.iso)).map(x=>{ const s=finStatus(x.c); return [cfgDataBR(x.iso), `<b>${cfgEsc(x.c.nome)}</b>`, cfgEsc(x.c.cnpj||'—'), cfgEsc((x.c.cidade||'—')+(x.c.uf?'/'+x.c.uf:'')), cfgEsc(x.c.regime||'—'), hon(x.c)?relMoeda(hon(x.c)):'—', s&&s.lancado?'✅ lançado':(x.iso<finCorte()?'<span class="fin-sub">antes do controle</span>':'⏳ aguardando')]; }))}
       ${r.sai.length?`<h4 class="fin-h4">Saídas da competência</h4>${relTabela([{t:'Cliente'},{t:'CNPJ'},{t:'Motivo'},{t:'Etapa'}], r.sai.map(s=>[`<b>${cfgEsc(s.cliente)}</b>`, cfgEsc(s.cnpj||'—'), cfgEsc(s.motivo||'—'), cfgEsc((SAIDA_ETAPAS.find(e=>e.key===s.etapa)||{}).label||s.etapa||'—')]))}`:''}
     </div>`;
@@ -24640,6 +24641,302 @@ function certAlertaLogin(){
 .cert-al{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;border-left:4px solid;}
 .cert-al-amarelo{background:rgba(255,211,77,.18);border-color:#f5b400;} .cert-al-vermelho{background:rgba(229,72,77,.1);border-color:#e5484d;} .cert-al-vencido{background:rgba(185,28,28,.1);border-color:#b91c1c;}
 @media(max-width:900px){.cert-kpis{grid-template-columns:repeat(2,1fr);}}
+</style>
+<script>
+/* 16/12/2026 — Diogo: "a parte de endereço fiscal e certificado digital é dentro do módulo societário".
+   Endereço Fiscal e Certificados deixam de ser módulos soltos no Hub e viram seções do menu do Societário. */
+const MN_SUBS = {};
+(function(){
+  const soc = MN_MODULOS.find(m=>m.key==='societario'); if(!soc) return;
+  const subs = [];
+  ['endfiscal','certificados'].forEach(k=>{ const i=MN_MODULOS.findIndex(m=>m.key===k); if(i>=0) subs.push(MN_MODULOS.splice(i,1)[0]); });
+  MN_SUBS.societario = subs;
+  soc.sub = 'Processos, saídas, endereço fiscal e certificados';
+})();
+function mnSubsDe(m){ return (m && MN_SUBS[m.key]) || []; }
+function mnAcharMod(key){ for(const m of MN_MODULOS){ if(m.key===key) return m; const s=mnSubsDe(m).find(x=>x.key===key); if(s) return s; } return null; }
+function mnPaiDe(key){ return MN_MODULOS.find(m=>mnSubsDe(m).some(s=>s.key===key)) || null; }
+
+mnPaginasDo = function(m){ const base = m.itens ? m.itens.map(i=>i.page) : [m.page]; return base.concat(mnSubsDe(m).map(s=>s.page)); };
+
+mnClicarAba = function(key, idx, itemEl){
+  const m = mnAcharMod(key); if(!m) return;
+  if(mnPagina!==m.page) navegar(m.page, null);
+  const lbl = itemEl ? itemEl.getAttribute('data-lbl') : null;
+  const abas = mnLerAbas(m);
+  const alvo = (lbl && abas.find(a=>a.label===lbl)) || abas[idx];
+  if(alvo){ mnUltimaAba[key]=alvo.label; alvo.el.click(); }
+  mnRender();
+};
+
+(function(){
+  const _entrar = mnEntrar;
+  mnEntrar = function(key){
+    const pai = mnPaiDe(key);
+    if(!pai) return _entrar.apply(this, arguments);
+    mnFecharMenu();
+    const s = mnAcharMod(key);
+    if(!mnTemAcesso(s.page)){ mostrarToast('🔒 Acesso restrito — sem permissão para este módulo'); return; }
+    document.getElementById('hub-screen').classList.remove('active');
+    if(typeof usuarioLogado!=='undefined' && usuarioLogado) aplicarAcesso(usuarioLogado);
+    navegar(s.page, null);
+  };
+  const _render = mnRender;
+  mnRender = function(){
+    _render.apply(this, arguments);
+    const nav = document.getElementById('modnav'); if(!nav) return;
+    const m = MN_MODULOS.find(x=>x.key===mnModAtual); const subs = mnSubsDe(m); if(!subs.length) return;
+    // quem não tem o Societário em si (ex.: financeiro com acesso só a Certificados) não vê as abas dele
+    if(!mnTemAcesso(m.page)){ nav.querySelectorAll(':scope > .nav-item.mn-item').forEach(e=>e.remove()); const sec=nav.querySelector(':scope > .nav-section'); if(sec) sec.remove(); }
+    let h='';
+    subs.filter(s=>mnTemAcesso(s.page)).forEach(s=>{
+      const abas = mnLerAbas(s);
+      if(abas.length && !abas.some(a=>a.ativo)){ const ult=abas.find(a=>a.label===mnUltimaAba[s.key])||abas[0]; ult.ativo=true; }
+      h += `<div class="nav-section mn-sub-sec">${s.icon} ${mnEsc(s.label)}</div>`;
+      if(!abas.length) h += `<div class="nav-item mn-item${mnPagina===s.page?' mn-on':''}" onclick="mnIrPagina('${s.page}')"><span class="mn-ti">${s.icon}</span><span class="mn-lbl">${mnEsc(s.label)}</span></div>`;
+      abas.forEach((a,idx)=>{ h += `<div class="nav-item mn-item${(a.ativo && mnPagina===s.page)?' mn-on':''}" onclick="mnClicarAba('${s.key}',${idx},this)" data-lbl="${mnEsc(a.label)}"><span class="mn-ti">${a.icon||'•'}</span><span class="mn-lbl">${mnEsc(a.label)}</span>${a.badge?`<span class="mn-bdg alerta">${mnEsc(a.badge)}</span>`:''}</div>`; });
+    });
+    nav.insertAdjacentHTML('beforeend', h);
+  };
+  // o menu acompanha as abas do Endereço Fiscal e dos Certificados
+  try{
+    const obs = new MutationObserver(()=>mnAgendarRender());
+    Object.values(MN_SUBS).flat().forEach(s=>{ const bx=s.box&&document.querySelector(s.box); if(bx) obs.observe(bx,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style'],characterData:true}); });
+  }catch(e){}
+  try{ mnRender(); if(document.getElementById('hub-screen').classList.contains('active')) renderHubModulos(); }catch(e){}
+})();
+</script>
+<style>#modnav .mn-sub-sec{margin-top:14px;}</style>
+<script>
+/* ════════════════════════════════════════════════════════════════════════
+   CONTRATO E HONORÁRIO DO CLIENTE (16/12/2026) — Diogo: "é obrigado colocar o valor da mensalidade e anexar o
+   contrato dentro do nosso sistema; se não fizer, não tem como salvar. Esses valores vão automaticamente para o
+   financeiro. Às vezes fecho um valor simbólico até a empresa começar a faturar... ela vai responder se o valor é
+   original ou vai ter revisão depois de um período; se tiver revisão, no financeiro abre um campo revisar contrato."
+   Dados: configuracoes/clientes_contrato (chave = CNPJ só números). Arquivo: storage "anexos" › clientes/<chave>/.
+   ════════════════════════════════════════════════════════════════════════ */
+const ccStore = cfgStore('clientes_contrato');
+let ccCarregado=false, ccCarregando=null;
+function ccGarantir(){ if(ccCarregado) return Promise.resolve(); if(!ccCarregando) ccCarregando=ccStore.carregar().then(()=>{ ccCarregado=true; }); return ccCarregando; }
+function ccChave(c){ const d=String((c&&c.cnpj)||'').replace(/\D/g,''); return d.length>=11 ? d : 'n-'+finNorm((c&&c.nome)||''); }
+function ccDe(c){ return c ? ccStore.dados[ccChave(c)] || null : null; }
+function ccValor(c){ const r=ccDe(c); return r&&+r.honorario>0 ? +r.honorario : 0; }
+function ccValorInicial(c){ const r=ccDe(c); if(!r) return 0; return +(r.honorario_inicial||((r.historico||[])[0]||{}).valor||r.honorario)||0; }
+function ccEmRevisao(r){ return !!(r && r.tipo_valor==='revisao' && r.revisao_status!=='feita'); }
+function ccYM(){ return cfgHoje().slice(0,7); }
+function ccArquivoOk(f){ return f && (/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)||/^image\//.test(f.type)); }
+
+// ── bloco de campos (cadastro e edição) ──
+function ccBlocoHtml(px){
+  return `<div class="form-group form-full cc-bloco" id="${px}-cc">
+    <div class="cc-tit">💰 Contrato e honorário <span>obrigatório</span></div>
+    <div class="cc-grid">
+      <div><label class="form-label">Honorário mensal (R$) *</label><input class="form-input" id="${px}-cc-valor" placeholder="Ex.: 850,00" inputmode="decimal"></div>
+      <div><label class="form-label">Contrato assinado (PDF) *</label><input class="form-input" type="file" id="${px}-cc-arq" accept="application/pdf,image/*" style="padding:7px;"><div class="cc-atual" id="${px}-cc-atual"></div></div>
+    </div>
+    <div class="cc-perg">Esse valor é original ou vai ter revisão depois de um período?</div>
+    <div class="cc-opts">
+      <label><input type="radio" name="${px}-cc-tipo" value="original" checked onchange="ccTipoMudou('${px}')"> <b>Valor original</b> — é o valor definitivo</label>
+      <label><input type="radio" name="${px}-cc-tipo" value="revisao" onchange="ccTipoMudou('${px}')"> <b>Vai ter revisão</b> — ex.: valor simbólico até a empresa começar a faturar</label>
+    </div>
+    <div class="cc-grid" id="${px}-cc-rev" style="display:none;">
+      <div><label class="form-label">Revisar o valor em *</label><input class="form-input" type="date" id="${px}-cc-revdata"></div>
+      <div><label class="form-label">Motivo / combinado com o cliente</label><input class="form-input" id="${px}-cc-revmotivo" placeholder="Ex.: valor simbólico até começar o faturamento"></div>
+    </div>
+  </div>`;
+}
+function ccTipoMudou(px){ const r=document.querySelector(`input[name="${px}-cc-tipo"]:checked`); document.getElementById(px+'-cc-rev').style.display=(r&&r.value==='revisao')?'grid':'none'; }
+function ccLerBloco(px){
+  const g=id=>document.getElementById(px+'-'+id);
+  const tipo=(document.querySelector(`input[name="${px}-cc-tipo"]:checked`)||{}).value||'original';
+  return { valor:certNum(g('cc-valor').value), arq:(g('cc-arq').files||[])[0]||null, tipo, revdata:g('cc-revdata').value, revmotivo:g('cc-revmotivo').value.trim() };
+}
+function ccLimparBloco(px){
+  const g=id=>document.getElementById(px+'-'+id); if(!g('cc-valor')) return;
+  g('cc-valor').value=''; g('cc-arq').value=''; g('cc-revdata').value=''; g('cc-revmotivo').value=''; g('cc-atual').innerHTML='';
+  const o=document.querySelector(`input[name="${px}-cc-tipo"][value="original"]`); if(o) o.checked=true; ccTipoMudou(px);
+}
+function ccValidar(d, exigeArquivo){
+  if(!(d.valor>0)) return 'Informe o honorário mensal do cliente';
+  if(exigeArquivo && !d.arq) return 'Anexe o contrato assinado (PDF)';
+  if(d.arq && !ccArquivoOk(d.arq)) return 'O contrato precisa ser PDF (ou imagem)';
+  if(d.tipo==='revisao' && !d.revdata) return 'Informe a data em que o valor vai ser revisado';
+  return '';
+}
+async function ccEnviarArquivo(chave, f){
+  const path=`clientes/${chave}/${Date.now()}_${f.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
+  const { error } = await sb.storage.from('anexos').upload(path, f, {upsert:true, contentType:f.type||'application/pdf'});
+  if(error) throw error;
+  return { nome:f.name, path, em:new Date().toISOString(), por:cfgUsuario(), tamanho:f.size };
+}
+async function ccGravar(c, d, origem){
+  await ccGarantir();
+  const k=ccChave(c), r=ccStore.dados[k] || {id:k, criado_em:new Date().toISOString(), criado_por:cfgUsuario(), historico:[]};
+  r.cnpj=c.cnpj||''; r.nome=c.nome||'';
+  if(d.valor>0 && d.valor!==+r.honorario){
+    if(!r.historico.length){ r.honorario_inicial=d.valor; r.historico.push({valor:d.valor, a_partir:(cliInicioISO(c)||cfgHoje()).slice(0,7), por:cfgUsuario(), em:new Date().toISOString(), motivo:'Valor inicial'}); }
+    else r.historico.push({valor:d.valor, a_partir:ccYM(), por:cfgUsuario(), em:new Date().toISOString(), motivo:origem==='edicao'?'Alteração no cadastro do cliente':'Alteração'});
+    r.honorario=d.valor;
+  }
+  const eraRev=ccEmRevisao(r);
+  r.tipo_valor=d.tipo;
+  if(d.tipo==='revisao'){ r.revisar_em=d.revdata; r.revisao_motivo=d.revmotivo; if(!eraRev) r.revisao_status='pendente'; }
+  else if(eraRev){ r.revisao_status='feita'; r.revisao_cancelada=true; }
+  if(d.arq){
+    try{ mostrarToast('⏳ Enviando contrato…'); const a=await ccEnviarArquivo(k, d.arq); (r.contratos_antigos=r.contratos_antigos||[]); if(r.contrato) r.contratos_antigos.push(r.contrato); r.contrato=a; }
+    catch(err){ mostrarToast('❌ O cliente foi salvo, mas não consegui enviar o contrato: '+err.message+'. Abra "Editar" e anexe de novo.'); }
+  }
+  r.alterado_em=new Date().toISOString(); r.alterado_por=cfgUsuario();
+  ccStore.dados[k]=r; ccStore.marcar(k);
+  try{ finAtualizarBadge(); ccAtualizarBadgeRev(); }catch(e){}
+  return r;
+}
+async function ccAbrirContrato(chave){
+  const r=ccStore.dados[chave]; if(!r||!r.contrato) return;
+  try{ const { data, error } = await sb.storage.from('anexos').createSignedUrl(r.contrato.path, 600); if(error) throw error; window.open(data.signedUrl,'_blank'); }
+  catch(err){ const { data } = sb.storage.from('anexos').getPublicUrl(r.contrato.path); window.open(data.publicUrl,'_blank'); }
+}
+
+// ── injeta os campos nos modais de cliente ──
+(function(){
+  const add=document.querySelector('#modal-add-cliente .form-grid');
+  if(add && !document.getElementById('add-cc')){ const svc=[...add.children].find(el=>el.querySelector&&el.querySelector('.svc-chips')); (svc||add.lastElementChild).insertAdjacentHTML('beforebegin', ccBlocoHtml('add')); }
+  const ed=document.querySelector('#modal-editar-cliente .form-grid');
+  if(ed && !document.getElementById('edit-cc')) ed.insertAdjacentHTML('beforeend', ccBlocoHtml('edit'));
+})();
+
+// cadastro: sem honorário + contrato não salva
+(function(){
+  const _add=adicionarClienteManual;
+  adicionarClienteManual=function(){
+    const nome=(document.getElementById('add-nome')?.value||'').trim(), cnpj=(document.getElementById('add-cnpj')?.value||'').trim();
+    const d=ccLerBloco('add');
+    if(nome && cnpj){ const erro=ccValidar(d,true); if(erro){ mostrarToast('⚠️ '+erro); return; } }
+    const antes=opClientes.length;
+    const r=_add.apply(this, arguments);
+    if(opClientes.length>antes){ const c=opClientes[opClientes.length-1]; ccGravar(c,d,'cadastro').then(()=>{ opRender(); }); ccLimparBloco('add'); }
+    return r;
+  };
+  const _abrir=abrirEditarCliente;
+  abrirEditarCliente=function(cnpj){
+    _abrir.apply(this, arguments);
+    const c=opClientes.find(x=>x.cnpj===cnpj); if(!c) return;
+    ccLimparBloco('edit');
+    ccGarantir().then(()=>{
+      const r=ccDe(c), g=id=>document.getElementById('edit-'+id);
+      if(r){ if(r.honorario) g('cc-valor').value=certMoedaIn(r.honorario);
+        if(r.tipo_valor==='revisao' && r.revisao_status!=='feita'){ const o=document.querySelector('input[name="edit-cc-tipo"][value="revisao"]'); if(o) o.checked=true; g('cc-revdata').value=r.revisar_em||''; g('cc-revmotivo').value=r.revisao_motivo||''; ccTipoMudou('edit'); } }
+      g('cc-atual').innerHTML = r&&r.contrato ? `📎 <a href="#" onclick="event.preventDefault();ccAbrirContrato('${ccChave(c)}')">${cfgEsc(r.contrato.nome)}</a> <span style="color:var(--text-muted)">· anexado por ${cfgEsc(r.contrato.por||'')} em ${cfgDataBR(r.contrato.em)} — envie outro só se quiser substituir</span>` : '<span style="color:#d97706;">Nenhum contrato anexado</span>';
+    });
+  };
+  const _salvar=salvarEdicaoCliente;
+  salvarEdicaoCliente=async function(){
+    await ccGarantir();
+    const c=opClientes.find(x=>x.cnpj===document.getElementById('edit-cnpj-original').value);
+    const d=ccLerBloco('edit'), r=c?ccDe(c):null;
+    // Clientes antigos (antes do controle do financeiro) podem ficar sem; os novos, não.
+    const ini=document.getElementById('edit-inicio')?.value||'';
+    const obrigatorio = !ini || ini>=finCorte();
+    const temValor=d.valor>0, temArq=!!(d.arq||(r&&r.contrato));
+    if(obrigatorio){ const erro=ccValidar({...d, arq:d.arq||(r&&r.contrato?{name:'x.pdf',type:'application/pdf'}:null)}, true); if(erro){ mostrarToast('⚠️ '+erro); return; } }
+    else if(d.arq && !ccArquivoOk(d.arq)){ mostrarToast('⚠️ O contrato precisa ser PDF (ou imagem)'); return; }
+    else if(d.tipo==='revisao' && !d.revdata){ mostrarToast('⚠️ Informe a data em que o valor vai ser revisado'); return; }
+    await _salvar.apply(this, arguments);
+    if(c && (temValor||d.arq||r)) { await ccGravar(c,d,'edicao'); opRender(); }
+  };
+})();
+
+// ── Financeiro: honorário vem do cadastro do cliente (Comercial só como reserva) ──
+(function(){
+  const _mapa=finMapaHonorarios;
+  finMapaHonorarios=function(){ const com=_mapa.apply(this, arguments); return c=>ccValorInicial(c)||com(c); };
+})();
+function ccCelulaFin(c){
+  const r=ccDe(c), v=ccValorInicial(c)||finMapaHonorarios()(c);
+  let h = v ? `<b>${relMoeda(v)}</b>` : '<span style="color:#d97706;font-weight:600;">⚠️ sem valor</span>';
+  if(r && r.honorario && r.honorario!==ccValorInicial(c)) h+=`<div class="fin-sub">atual: ${relMoeda(r.honorario)}</div>`;
+  if(!ccValorInicial(c) && v) h+=`<div class="fin-sub">pelo Comercial</div>`;
+  if(ccEmRevisao(r)) h+=`<div class="fin-sub" style="color:#b45309;">🔁 revisar em ${cfgDataBR(r.revisar_em)}</div>`;
+  h += r&&r.contrato ? `<div><a href="#" class="fin-link" style="color:#257de0;" onclick="event.preventDefault();ccAbrirContrato('${ccChave(c)}')">📎 contrato</a></div>` : `<div class="fin-sub" style="color:#d97706;">sem contrato anexado</div>`;
+  return h;
+}
+
+// ── Financeiro › Revisar contratos ──
+let ccRevFiltro='pendentes';
+function ccRevLista(){ return ccStore.lista().filter(r=>r.tipo_valor==='revisao' || r.revisao_status==='feita'); }
+function ccRevNivel(r){ const d=certDias(r.revisar_em); if(d===null) return 'ok'; if(d<0) return 'vencido'; if(d<=30) return 'amarelo'; return 'ok'; }
+function ccAtualizarBadgeRev(){ const b=document.getElementById('badge-fin-rev'); if(!b) return; const n=ccRevLista().filter(r=>ccEmRevisao(r)&&ccRevNivel(r)!=='ok').length; b.textContent=n; b.style.display=n?'inline':'none'; }
+function ccTelaRevisar(){
+  if(!ccCarregado){ ccGarantir().then(()=>{ if(finAba==='revisar') finRender(); }); return '<div class="rel-vazio">Carregando…</div>'; }
+  const todas=ccRevLista(), pend=todas.filter(ccEmRevisao).sort((a,b)=>String(a.revisar_em).localeCompare(String(b.revisar_em))), feitas=todas.filter(r=>r.revisao_status==='feita'&&!r.revisao_cancelada).sort((a,b)=>String(b.revisada_em).localeCompare(String(a.revisada_em)));
+  const venc=pend.filter(r=>ccRevNivel(r)==='vencido'), prox=pend.filter(r=>ccRevNivel(r)==='amarelo');
+  const lst=ccRevFiltro==='feitas'?feitas:pend;
+  let h=`<div class="rel-kpis">${relKpi('Revisões atrasadas', venc.length, 'data de revisão já passou', venc.length?'b':'a')}${relKpi('Revisar nos próximos 30 dias', prox.length, 'avisar o cliente')}${relKpi('Revisões programadas', pend.length, 'clientes com valor provisório')}${relKpi('Revisões feitas', feitas.length, 'valor já atualizado')}</div>
+  <div class="fin-barra"><div class="fin-seg">${[['pendentes','🔁 A revisar ('+pend.length+')'],['feitas','✅ Já revisados ('+feitas.length+')']].map(([k,l])=>`<button class="${ccRevFiltro===k?'on':''}" onclick="ccRevFiltro='${k}';finRender()">${l}</button>`).join('')}</div></div>`;
+  if(!lst.length) return h+`<div class="rel-card"><div class="rel-vazio">${ccRevFiltro==='feitas'?'Nenhuma revisão feita ainda.':'Nenhum contrato com revisão programada. Quando alguém cadastrar um cliente marcando "Vai ter revisão", ele aparece aqui.'}</div></div>`;
+  h+=`<div class="rel-card" style="padding:0;overflow:hidden;"><div class="rel-tab-wrap"><table class="rel-tab fin-tab"><thead><tr><th>Cliente</th><th class="num">Valor inicial</th><th class="num">Valor atual</th><th>${ccRevFiltro==='feitas'?'Revisado em':'Revisar em'}</th><th>Motivo / combinado</th><th></th></tr></thead><tbody>
+  ${lst.map(r=>{ const n=ccRevNivel(r), d=certDias(r.revisar_em);
+    const pill= ccRevFiltro==='feitas' ? `<b>${cfgDataBR(r.revisada_em)}</b><div class="fin-sub">${cfgEsc(r.revisada_por||'')}</div>` :
+      `<b>${cfgDataBR(r.revisar_em)}</b><div><span class="cert-pill" style="${n==='vencido'?'background:#e5484d;color:#fff;':n==='amarelo'?'background:#ffd34d;color:#7a4b00;':'background:rgba(26,158,92,.12);color:#1a9e5c;'}">${d<0?'atrasada '+(-d)+' dia(s)':d===0?'hoje':'em '+d+' dia(s)'}</span></div>`;
+    return `<tr class="${ccRevFiltro==='feitas'?'':'cert-row-'+(n==='vencido'?'vermelho':n)}"><td><b>${cfgEsc(r.nome)}</b><div class="fin-sub">${cfgEsc(r.cnpj||'')}</div>${r.contrato?`<a href="#" class="fin-link" style="color:#257de0;" onclick="event.preventDefault();ccAbrirContrato('${r.id}')">📎 contrato</a>`:''}</td>
+      <td class="num">${relMoeda(+r.honorario_inicial||0)}</td><td class="num"><b>${relMoeda(+r.honorario||0)}</b></td><td>${pill}</td><td style="max-width:280px;">${cfgEsc(r.revisao_motivo||'—')}${r.revisao_obs?`<div class="fin-sub">📝 ${cfgEsc(r.revisao_obs)}</div>`:''}</td>
+      <td style="white-space:nowrap;text-align:right;">${ccRevFiltro==='feitas'?'':`<button class="btn btn-primary fin-btn" onclick="ccRevisar('${r.id}')">Registrar novo valor</button> <button class="fin-link" onclick="ccAdiar('${r.id}')">⏭ adiar</button>`}</td></tr>`; }).join('')}
+  </tbody></table></div></div>
+  <div class="fin-nota">ℹ️ Ao registrar o novo valor, ele passa a valer a partir do mês informado e o histórico do cliente guarda o valor anterior.</div>`;
+  return h;
+}
+function ccRevisar(k){
+  const r=ccStore.dados[k]; if(!r) return; window._ccRev=k;
+  efModal('🔁 Revisar honorário', `${r.nome} · valor atual ${relMoeda(+r.honorario||0)}`,
+    `<div class="form-grid">${efCampo('Novo honorário mensal (R$)',`<input class="form-input" id="ccr-valor" placeholder="Ex.: 1.200,00">`)}${efCampo('Vale a partir de',`<input type="month" class="form-input" id="ccr-ap" value="${ccYM()}">`)}
+      ${efCampo('Observação',`<input class="form-input" id="ccr-obs" placeholder="Ex.: empresa começou a faturar em novembro">`,true)}</div>
+     <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:10px;"><input type="checkbox" id="ccr-nova" onchange="document.getElementById('ccr-nova-d').style.display=this.checked?'block':'none'"> Vai ter outra revisão depois</label>
+     <div id="ccr-nova-d" style="display:none;margin-top:8px;">${efCampo('Nova data de revisão',`<input type="date" class="form-input" id="ccr-data">`)}</div>`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="ccRevisarOk()">Salvar novo valor</button>`, 620);
+}
+function ccRevisarOk(){
+  const r=ccStore.dados[window._ccRev]; if(!r) return;
+  const v=certNum(document.getElementById('ccr-valor').value); if(!(v>0)){ mostrarToast('⚠️ Informe o novo valor'); return; }
+  const ap=document.getElementById('ccr-ap').value||ccYM(), obs=document.getElementById('ccr-obs').value.trim();
+  const nova=document.getElementById('ccr-nova').checked, nd=document.getElementById('ccr-data').value;
+  if(nova && !nd){ mostrarToast('⚠️ Informe a nova data de revisão'); return; }
+  (r.historico=r.historico||[]).push({valor:v, a_partir:ap, por:cfgUsuario(), em:new Date().toISOString(), motivo:'Revisão de contrato'+(obs?' — '+obs:''), de:+r.honorario||0});
+  r.honorario=v; r.revisada_em=cfgHoje(); r.revisada_por=cfgUsuario(); r.revisao_obs=obs;
+  if(nova){ r.revisar_em=nd; r.revisao_status='pendente'; r.tipo_valor='revisao'; } else { r.revisao_status='feita'; r.tipo_valor='original'; delete r.revisao_cancelada; }
+  ccStore.marcar(r.id); efModalFechar(); finRender(); ccAtualizarBadgeRev(); mostrarToast('✅ Novo valor registrado — '+relMoeda(v));
+}
+function ccAdiar(k){
+  const r=ccStore.dados[k]; if(!r) return;
+  const d=prompt(`Nova data de revisão para "${r.nome}" (dd/mm/aaaa):`, cfgDataBR(certAddMeses(r.revisar_em||cfgHoje(),1))); if(d===null) return;
+  const m=d.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if(!m){ mostrarToast('⚠️ Use o formato dd/mm/aaaa'); return; }
+  r.revisao_adiamentos=(r.revisao_adiamentos||[]).concat([{de:r.revisar_em, por:cfgUsuario(), em:new Date().toISOString()}]);
+  r.revisar_em=`${m[3]}-${m[2]}-${m[1]}`; ccStore.marcar(k); finRender(); ccAtualizarBadgeRev();
+}
+
+// ── ganchos no Financeiro ──
+(function(){
+  const _r=finRender;
+  finRender=function(){
+    if(!ccCarregado){ ccGarantir().then(()=>finRender()); }
+    const corpo=document.getElementById('fin-corpo');
+    if(finAba==='revisar' && corpo){ finAtualizarBadge(); ccAtualizarBadgeRev(); corpo.innerHTML=ccTelaRevisar(); return; }
+    return _r.apply(this, arguments);
+  };
+  const _g=finGarantirDados; finGarantirDados=async function(){ await Promise.all([_g.apply(this,arguments), ccGarantir()]); ccAtualizarBadgeRev(); };
+  // Excel: honorário do cadastro + contrato
+  const _l=finLinhasEntradas;
+  finLinhasEntradas=function(lst){ return _l.apply(this, arguments).map((o,i)=>{ const c=lst[i].c, r=ccDe(c); const n={}; Object.keys(o).forEach(k=>{ if(k==='Honorário (Comercial)'){ n['Honorário mensal (inicial)']=ccValorInicial(c)||o[k]; n['Honorário atual']=r&&r.honorario?+r.honorario:''; n['Revisão programada']=ccEmRevisao(r)?cfgDataBR(r.revisar_em):''; n['Contrato anexado']=r&&r.contrato?'Sim':'Não'; } else n[k]=o[k]; }); return n; }); };
+})();
+</script>
+<style>
+.cc-bloco{border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:rgba(37,125,224,.04);}
+.cc-tit{font-weight:700;font-size:13px;margin-bottom:10px;} .cc-tit span{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#e5484d;margin-left:6px;}
+.cc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.cc-grid>div{min-width:0;} .cc-grid input{width:100%;box-sizing:border-box;}
+.cc-atual{font-size:11px;margin-top:4px;}
+.cc-perg{font-size:12.5px;font-weight:600;margin:12px 0 6px;}
+.cc-opts{display:flex;flex-direction:column;gap:5px;font-size:12.5px;margin-bottom:8px;}
+.cc-opts label{display:flex;gap:8px;align-items:center;cursor:pointer;}
 </style>
 </body>
 </html>
