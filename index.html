@@ -8275,7 +8275,9 @@ function efMontarLinha(id, e, rec, ano, mes, l, hoje){
   const dia=efDiaVenc(e);
   const venc = (rec&&rec.venc_data) || (dia ? efISO(ano,mes,dia) : efISO(ano,mes,31));
   const recebido = efRecebido(rec), saldo = efR2(Math.max(0, l.valor-recebido));
-  const per = (rec&&rec.periodicidade) || e.periodicidade;
+  // 16/12/2026: a periodicidade gravada na cobrança só vale se ela estiver travada (emitida/paga/cancelada);
+  // senão vale a do cadastro atual — a NAVSUL tinha um registro antigo de fevereiro com outra periodicidade e sumia dos anuais.
+  const per = (rec&&efTravada(rec)&&rec.periodicidade) || e.periodicidade || (rec&&rec.periodicidade);
   let st;
   if(rec && rec.cancelada) st='cancelado';
   else if(l.naoGera) st='nao_gera';
@@ -8671,7 +8673,7 @@ function efRMensais(){
 function efVencAnuidade(e, ano){ const m=parseInt(e.mes_anuidade,10); if(!m) return ''; const d=efDiaVenc(e); return d?efISO(ano,m,d):''; }
 function efRAnuais(){
   const todas=efEmpresas().filter(e=>e.periodicidade==='anual');
-  const Lm={}; for(let m=1;m<=12;m++) efLinhasMes(efAno,m,{naoGera:true}).forEach(l=>{ if(l.per==='anual') Lm[l.e.id]=l; });
+  const Lm={}; for(let m=1;m<=12;m++) efLinhasMes(efAno,m,{naoGera:true}).forEach(l=>{ if(l.per==='anual' && (!Lm[l.e.id] || l.mes===parseInt(l.e.mes_anuidade,10))) Lm[l.e.id]=l; });
   const lista=efFiltrarEmpresas(todas, e=>Lm[e.id]).sort((a,b)=>(parseInt(a.mes_anuidade,10)||99)-(parseInt(b.mes_anuidade,10)||99)||(efBoxNum(a.id)||999)-(efBoxNum(b.id)||999));
   window._efUltimaLista=lista;
   const ls=todas.map(e=>Lm[e.id]).filter(l=>l&&efConta(l));
@@ -9613,7 +9615,7 @@ function efRelatorioDados(rel){
   switch(rel){
     case 'empresas':   return {titulo:'Relação de empresas por box', rows:(efAba==='empresas'&&window._efUltimaLinhasBox?window._efUltimaLinhasBox:efLinhasEmpresasPorBox()).map(({b,e,c,ant})=> e ? {...empRow(e),'Box':b?b.numero:ant?ant.numero+' (antigo)':'','Situação do box':c.lbl+(ant?' · saiu em '+cfgDataBR(ant.data):'')} : {'Box':b.numero,'Situação do box':c.lbl,'Razão social':c.k==='livre'?'(disponível)':(b.situacao&&b.situacao.ocupante)||'(sem cadastro)'})};
     case 'mensais':    { const M=efLinhasPorEmpresa(efAno,efMes); return {titulo:`Contratos mensais — ${EF_MESES[efMes-1]}/${efAno}`, rows:(efAba==='mensais'&&L?L:efEmpresas().filter(e=>e.periodicidade==='mensal')).map(e=>{ const l=M[e.id]; return {...empRow(e),'Valor na competência':efValorEm(e,comp),'Pagamento':!l||l.naoGera?'Não se aplica':l.status==='pago'?'Pago':l.status==='parcial'?'Parcial':'Não pago','Recebido':l?l.recebido:0}; })}; }
-    case 'anuais':     { const M={}; for(let m=1;m<=12;m++) efLinhasMes(efAno,m,{naoGera:true}).forEach(l=>{ if(l.per==='anual') M[l.e.id]=l; }); return {titulo:`Contratos anuais — ${efAno}`, rows:(efAba==='anuais'&&L?L:efEmpresas().filter(e=>e.periodicidade==='anual')).map(e=>{ const l=M[e.id]; return {...empRow(e),'Data venc. anuidade':cfgDataBR(efVencAnuidade(e,efAno)),'Pagamento':!l||l.naoGera?'Não se aplica':l.status==='pago'?'Pago':l.status==='parcial'?'Parcial':'Não pago','Recebido':l?l.recebido:0}; })}; }
+    case 'anuais':     { const M={}; for(let m=1;m<=12;m++) efLinhasMes(efAno,m,{naoGera:true}).forEach(l=>{ if(l.per==='anual' && (!M[l.e.id] || l.mes===parseInt(l.e.mes_anuidade,10))) M[l.e.id]=l; }); return {titulo:`Contratos anuais — ${efAno}`, rows:(efAba==='anuais'&&L?L:efEmpresas().filter(e=>e.periodicidade==='anual')).map(e=>{ const l=M[e.id]; return {...empRow(e),'Data venc. anuidade':cfgDataBR(efVencAnuidade(e,efAno)),'Pagamento':!l||l.naoGera?'Não se aplica':l.status==='pago'?'Pago':l.status==='parcial'?'Parcial':'Não pago','Recebido':l?l.recebido:0}; })}; }
     case 'ativas_sem_fin': return {titulo:'Empresas ativas sem geração financeira', rows:efEmpresas().filter(e=>e.ativo&&!e.gera_fin).map(e=>({...empRow(e),'Motivo':((e.periodos_susp||[]).find(p=>!p.fim)||{}).motivo||''}))};
     case 'inativas':   return {titulo:'Empresas inativas', rows:efEmpresas().filter(e=>!e.ativo).map(e=>({...empRow(e),'Motivo':((e.periodos_inativo||[]).find(p=>!p.fim)||{}).motivo||''}))};
     case 'previsao_mensal': return {titulo:`Previsão financeira — ${EF_MESES[efMes-1]}/${efAno}`, rows:efLinhasMes(efAno,efMes).filter(efConta).map(linRow)};
@@ -24064,7 +24066,7 @@ function efCorrigirPeriodosAbertos(e){
 <script>
 /* 15/12/2026 (18h) — diagnóstico da cobrança no Endereço Fiscal: mostra cada regra que decide se a empresa
    cobra na competência e permite corrigir com um clique o que for possível. */
-const EF_VERSAO_DIAG='15/12/2026 18h';
+const EF_VERSAO_DIAG='16/12/2026 09h';
 function efPorqueSemLinha(e){
   if(!(e.periodicidade==='mensal'||e.periodicidade==='anual')) return 'Periodicidade sem cobrança ('+(EF_PER[e.periodicidade]||e.periodicidade||'—')+')';
   if(e.periodicidade==='anual' && !parseInt(e.mes_anuidade,10)) return 'Falta o mês da anuidade';
