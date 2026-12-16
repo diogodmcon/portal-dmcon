@@ -8527,8 +8527,9 @@ function efSetMes(v){ efMes=parseInt(v,10); if(efAba==='boxesfin') efFiltros.mes
 // ── botões de controle (independentes) ──
 function efBtnAtivo(e){ return `<button class="ef-tg ${e.ativo?'on':''}" title="Situação cadastral" onclick="event.stopPropagation();efToggleAtivo('${e.id}')">${e.ativo?'✓ Ativo':'⊘ Inativo'}</button>`; }
 function efBtnGera(e){ return `<button class="ef-tg ${e.gera_fin?'on':''}" title="Gera cobranças e entra na previsão" onclick="event.stopPropagation();efToggleGera('${e.id}')">${e.gera_fin?'✓ Gera financeiro':'Não gera financeiro'}</button>`; }
-function efBtnPago(l){
-  if(!l || l.naoGera){ const mt=l?efPorqueSemCobranca(l.e,l.comp):''; return `<span class="ef-tg na" title="${cfgEsc(mt||'Não há cobrança nesta competência')}">Não se aplica</span>${mt?`<div style="font-size:10.5px;color:#d97706;margin-top:3px;max-width:190px;line-height:1.3;">${cfgEsc(mt)}</div>`:''}`; }
+function efBtnPago(l, eArg){
+  if(!l || l.naoGera){ const emp=l?l.e:eArg; const mt=l?efPorqueSemCobranca(l.e,l.comp):(emp?efPorqueSemLinha(emp):'');
+    return `<span class="ef-tg na" style="cursor:${emp?'pointer':'default'}" title="${cfgEsc((mt||'Não há cobrança nesta competência')+(emp?' — clique para ver o diagnóstico':''))}" ${emp?`onclick="event.stopPropagation();efDiagCobranca('${emp.id}')"`:''}>Não se aplica</span>${mt?`<div style="font-size:10.5px;color:#d97706;margin-top:3px;max-width:190px;line-height:1.3;">${cfgEsc(mt)}</div>`:''}${emp?`<div><button class="fin-link" style="color:#257de0;font-size:10.5px;padding:2px 0;" onclick="event.stopPropagation();efDiagCobranca('${emp.id}')">🔧 ver por quê</button></div>`:''}`; }
   const a=`onclick="event.stopPropagation();efPagoClick('${l.id}',${l.ano},${l.mes})"`;
   if(l.status==='cancelado') return `<button class="ef-tg na" ${a}>Cancelada</button>`;
   if(l.status==='pago') return `<button class="ef-tg on" ${a}>✓ Pago</button>`;
@@ -8663,7 +8664,7 @@ function efRMensais(){
     <div class="ef-card"><table class="parc-tbl"><thead><tr><th>Box</th><th>Empresa</th><th>CNPJ</th><th>Valor mensal</th><th>Dia venc.</th><th>Ativo / Inativo</th><th>Financeiro</th><th>Pagamento ${EF_MES_ABR[efMes-1]}/${String(efAno).slice(2)}</th><th></th></tr></thead><tbody>
     ${lista.map(e=>{ const l=L[e.id]; return `<tr class="cl" onclick="efEmpAbrir('${e.id}')"><td class="num">${efBoxNum(e.id)??'—'}</td><td><strong style="color:var(--text-primary);">${cfgEsc(efNome(e))}</strong></td><td style="font-size:11px;">${cfgEsc(e.cnpj||'—')}</td>
       <td style="white-space:nowrap;font-weight:700;">${cfgMoeda(efValorEm(e,efComp(efAno,efMes)))}</td><td class="num">${e.dia_venc||'—'}</td>
-      <td>${efBtnAtivo(e)}</td><td>${efBtnGera(e)}</td><td>${efBtnPago(l)}</td>
+      <td>${efBtnAtivo(e)}</td><td>${efBtnGera(e)}</td><td>${efBtnPago(l,e)}</td>
       <td style="text-align:right;white-space:nowrap;">${l&&!l.naoGera?`<button class="parc-mini-btn" onclick="event.stopPropagation();efCobAbrir('${l.id}',${l.ano},${l.mes})" title="Detalhes da cobrança">🧾</button>`:''}</td></tr>`; }).join('')||'<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px;">Nenhuma empresa com esses filtros.</td></tr>'}
     </tbody></table></div>`;
 }
@@ -8681,7 +8682,7 @@ function efRAnuais(){
     <div class="ef-card"><table class="parc-tbl"><thead><tr><th>Box</th><th>Empresa</th><th>CNPJ</th><th>Valor anual</th><th>Mês venc.</th><th>Data venc. ${efAno}</th><th>Ativo / Inativo</th><th>Financeiro</th><th>Anuidade ${efAno}</th><th></th></tr></thead><tbody>
     ${lista.map(e=>{ const l=Lm[e.id], m=parseInt(e.mes_anuidade,10); const dv=efVencAnuidade(e,efAno); return `<tr class="cl" onclick="efEmpAbrir('${e.id}')"><td class="num">${efBoxNum(e.id)??'—'}</td><td><strong style="color:var(--text-primary);">${cfgEsc(efNome(e))}</strong></td><td style="font-size:11px;">${cfgEsc(e.cnpj||'—')}</td>
       <td style="white-space:nowrap;font-weight:700;">${cfgMoeda(m?efValorEm(e,efComp(efAno,m)):e.valor)}</td><td>${m?EF_MESES[m-1]:'—'}</td><td style="white-space:nowrap;">${dv?cfgDataBR(dv):'—'}</td>
-      <td>${efBtnAtivo(e)}</td><td>${efBtnGera(e)}</td><td>${efBtnPago(l)}</td>
+      <td>${efBtnAtivo(e)}</td><td>${efBtnGera(e)}</td><td>${efBtnPago(l,e)}</td>
       <td style="text-align:right;">${l&&!l.naoGera?`<button class="parc-mini-btn" onclick="event.stopPropagation();efCobAbrir('${l.id}',${l.ano},${l.mes})" title="Detalhes da cobrança">🧾</button>`:''}</td></tr>`; }).join('')||'<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:20px;">Nenhum contrato anual com esses filtros.</td></tr>'}
     </tbody></table></div>`;
 }
@@ -24058,6 +24059,58 @@ function efCorrigirPeriodosAbertos(e){
     return r;
   };
 })();
+</script>
+
+<script>
+/* 15/12/2026 (18h) — diagnóstico da cobrança no Endereço Fiscal: mostra cada regra que decide se a empresa
+   cobra na competência e permite corrigir com um clique o que for possível. */
+const EF_VERSAO_DIAG='15/12/2026 18h';
+function efPorqueSemLinha(e){
+  if(!(e.periodicidade==='mensal'||e.periodicidade==='anual')) return 'Periodicidade sem cobrança ('+(EF_PER[e.periodicidade]||e.periodicidade||'—')+')';
+  if(e.periodicidade==='anual' && !parseInt(e.mes_anuidade,10)) return 'Falta o mês da anuidade';
+  if(e.periodicidade==='anual'){ const c=efComp(efAno, parseInt(e.mes_anuidade,10)); if(c<efInicioControle()) return 'Antes do início do controle ('+efInicioControle()+')'; return efPorqueSemCobranca(e,c); }
+  return '';
+}
+function efDiagCobranca(id){
+  const e=efEmp.dados[id]; if(!e) return;
+  const ma=parseInt(e.mes_anuidade,10); const mes = e.periodicidade==='anual' ? (ma||1) : (efMes||new Date().getMonth()+1);
+  const comp=efComp(efAno, mes), ini=efInicioControle();
+  const dentro=(lst)=> (lst||[]).filter(p=>{ const i=efYM(p.inicio), f=p.fim?efYM(p.fim):''; return i<=comp && (!f||comp<f); });
+  const susp=dentro(e.periodos_susp), inat=dentro(e.periodos_inativo);
+  const vencido = e.data_fim && e.renov_auto===false && comp > efYM(e.data_fim);
+  const antesIni = e.data_inicio && comp < efYM(e.data_inicio);
+  const valor=efValorEm(e,comp);
+  const ck=[
+    ['Periodicidade mensal ou anual', e.periodicidade==='mensal'||e.periodicidade==='anual', EF_PER[e.periodicidade]||e.periodicidade||'—'],
+    ['Mês da anuidade', e.periodicidade!=='anual' || !!ma, ma?EF_MESES[ma-1]:'não informado'],
+    ['Competência dentro do controle', comp>=ini, `${comp} (controle desde ${ini})`],
+    ['Empresa ativa na competência', !inat.length, inat.length?inat.map(p=>`inativa desde ${cfgDataBR(p.inicio)}${p.motivo?' — '+p.motivo:''}`).join('; '):'ok'],
+    ['Financeiro ligado na competência', !susp.length, susp.length?susp.map(p=>`suspenso${String(p.inicio).startsWith('0000')?'':' desde '+cfgDataBR(p.inicio)}${p.fim?' até '+cfgDataBR(p.fim):''}${p.motivo?' — '+p.motivo:''}`).join('; '):'ok'],
+    ['Contrato vigente', !vencido && !antesIni, antesIni?`começa em ${cfgDataBR(e.data_inicio)}`:vencido?`venceu em ${cfgDataBR(e.data_fim)} sem renovação automática`:'ok'],
+    ['Valor na competência', valor>0, cfgMoeda(valor)],
+  ];
+  const corrigivel = susp.length || inat.length || vencido || e.gratuidade || !e.gera_fin;
+  window._efDiagId=id; window._efDiagComp=comp;
+  efModal('🔧 Diagnóstico da cobrança', `${efNome(e)} · competência ${EF_MESES[mes-1]}/${efAno}`,
+    `<table class="parc-tbl" style="font-size:12.5px;"><tbody>${ck.map(([t,ok,d])=>`<tr><td style="width:26px;">${ok?'✅':'❌'}</td><td><strong>${cfgEsc(t)}</strong></td><td style="color:${ok?'var(--text-muted)':'#d97706'};">${cfgEsc(d)}</td></tr>`).join('')}</tbody></table>
+     <div style="font-size:11px;color:var(--text-muted);margin-top:10px;line-height:1.5;">Gratuidade: <b>${e.gratuidade?'sim':'não'}</b> · "Gera financeiro": <b>${e.gera_fin?'ligado':'desligado'}</b> · Ativo: <b>${e.ativo!==false?'sim':'não'}</b><br>
+     Suspensões: ${(e.periodos_susp||[]).map(p=>`${String(p.inicio).startsWith('0000')?'desde sempre':cfgDataBR(p.inicio)} → ${p.fim?cfgDataBR(p.fim):'<b>aberta</b>'} (${cfgEsc(p.motivo||'—')})`).join(' · ')||'nenhuma'}<br>
+     Versão do portal: ${EF_VERSAO_DIAG}</div>`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Fechar</button>${corrigivel&&efPode('editar')?`<button class="btn btn-primary" onclick="efDiagCorrigir()">✓ Corrigir: cobrar normalmente</button>`:''}`, 620);
+}
+function efDiagCorrigir(){
+  const id=window._efDiagId, e=efEmp.dados[id]; if(!e||!efExige('editar')) return;
+  const antes=JSON.parse(JSON.stringify(e)), hoje=cfgHoje();
+  (e.periodos_susp||[]).forEach(p=>{ if(!p.fim || efYM(p.fim)>window._efDiagComp && efYM(p.inicio)<=window._efDiagComp) p.fim = String(p.inicio).startsWith('0000') ? '0000-01-02' : (p.inicio<=hoje?hoje:p.inicio); });
+  (e.periodos_inativo||[]).forEach(p=>{ if(!p.fim) p.fim=(p.inicio<=hoje?hoje:p.inicio); });
+  // suspensões "desde sempre" fechadas: não deixam nada para trás
+  e.periodos_susp=(e.periodos_susp||[]).filter(p=>!(String(p.inicio).startsWith('0000') && p.fim==='0000-01-02'));
+  if(e.data_fim && e.renov_auto===false && window._efDiagComp > efYM(e.data_fim)) e.renov_auto=true;
+  e.gera_fin=true; e.ativo=true; if(e.gratuidade){ e.gratuidade=false; e.gratuidade_motivo=''; }
+  (e.condicoes_hist=e.condicoes_hist||[]).push({em:new Date().toISOString(),por:cfgUsuario(),tipo:'Cobrança ativada (diagnóstico)',de:{gera_fin:antes.gera_fin,gratuidade:!!antes.gratuidade},para:{gera_fin:true,gratuidade:false}});
+  efAudit('cobranca_corrigida','empresa',id,{susp:antes.periodos_susp,inat:antes.periodos_inativo,gratuidade:!!antes.gratuidade},{susp:e.periodos_susp},'Corrigido pelo diagnóstico da cobrança');
+  efEmp.marcar(id); efModalFechar(); efRefrescar(); mostrarToast('✅ Cobrança ativada — confira no calendário financeiro');
+}
 </script>
 </body>
 </html>
