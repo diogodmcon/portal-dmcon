@@ -8660,7 +8660,7 @@ function efRMensais(){
   window._efUltimaLista=lista;
   const ls=todas.map(e=>L[e.id]).filter(l=>l&&efConta(l));
   const prev=efR2(ls.reduce((s,l)=>s+l.valor,0)), rec=efR2(ls.reduce((s,l)=>s+l.recebido,0));
-  return `<div class="filtros-bar" style="gap:6px;flex-wrap:wrap;justify-content:space-between;"><div style="display:flex;gap:6px;flex-wrap:wrap;">${efSelAnoMes(true)}${efBusca('Empresa, CNPJ ou box')}${efFiltrosContrato()}</div><div style="display:flex;gap:6px;">${efBtnExport('mensais')}</div></div>
+  return `<div class="filtros-bar" style="gap:6px;flex-wrap:wrap;justify-content:space-between;"><div style="display:flex;gap:6px;flex-wrap:wrap;">${efSelAnoMes(true)}${efBusca('Empresa, CNPJ ou box')}${efFiltrosContrato()}</div><div style="display:flex;gap:6px;"><button class="btn btn-ghost" style="font-size:12px;" onclick="efReajAbrir('mensais')">📈 Reajuste anual</button>${efBtnExport('mensais')}</div></div>
     <div class="kpi-strip ef-kpis">${efKpi('Empresas mensais',todas.length,'','k1')}${efKpi('Ativas',todas.filter(e=>e.ativo).length,'','k2')}${efKpi('Geram financeiro',todas.filter(e=>e.ativo&&e.gera_fin).length,'','k2')}${efKpi('Não geram',todas.filter(e=>!e.gera_fin).length,'','k3')}
       ${efKpi('Previsto em '+EF_MES_ABR[efMes-1],cfgMoeda(prev),'','k6')}${efKpi('Recebido',cfgMoeda(rec),'','k2')}${efKpi('Saldo a receber',cfgMoeda(prev-rec),'','k3')}</div>
     <div class="ef-card"><table class="parc-tbl"><thead><tr><th>Box</th><th>Empresa</th><th>CNPJ</th><th>Valor mensal</th><th>Dia venc.</th><th>Ativo / Inativo</th><th>Financeiro</th><th>Pagamento ${EF_MES_ABR[efMes-1]}/${String(efAno).slice(2)}</th><th></th></tr></thead><tbody>
@@ -8678,7 +8678,7 @@ function efRAnuais(){
   window._efUltimaLista=lista;
   const ls=todas.map(e=>Lm[e.id]).filter(l=>l&&efConta(l));
   const prev=efR2(ls.reduce((s,l)=>s+l.valor,0)), rec=efR2(ls.reduce((s,l)=>s+l.recebido,0));
-  return `<div class="filtros-bar" style="gap:6px;flex-wrap:wrap;justify-content:space-between;"><div style="display:flex;gap:6px;flex-wrap:wrap;">${efSelAnoMes(false)}${efBusca('Empresa, CNPJ ou box')}${efFiltrosContrato()}</div><div style="display:flex;gap:6px;">${efBtnExport('anuais')}</div></div>
+  return `<div class="filtros-bar" style="gap:6px;flex-wrap:wrap;justify-content:space-between;"><div style="display:flex;gap:6px;flex-wrap:wrap;">${efSelAnoMes(false)}${efBusca('Empresa, CNPJ ou box')}${efFiltrosContrato()}</div><div style="display:flex;gap:6px;"><button class="btn btn-ghost" style="font-size:12px;" onclick="efReajAbrir('anuais')">📈 Reajuste anual</button>${efBtnExport('anuais')}</div></div>
     <div class="kpi-strip ef-kpis">${efKpi('Contratos anuais',todas.length,'','k5')}${efKpi('Ativos',todas.filter(e=>e.ativo).length,'','k2')}${efKpi('Geram financeiro',todas.filter(e=>e.ativo&&e.gera_fin).length,'','k2')}${efKpi('Não geram',todas.filter(e=>!e.gera_fin).length,'','k3')}
       ${efKpi('Previsto '+efAno,cfgMoeda(prev),'','k6')}${efKpi('Recebido',cfgMoeda(rec),'','k2')}${efKpi('Saldo a receber',cfgMoeda(prev-rec),'','k3')}</div>
     <div class="ef-card"><table class="parc-tbl"><thead><tr><th>Box</th><th>Empresa</th><th>CNPJ</th><th>Valor anual</th><th>Mês venc.</th><th>Data venc. ${efAno}</th><th>Ativo / Inativo</th><th>Financeiro</th><th>Anuidade ${efAno}</th><th></th></tr></thead><tbody>
@@ -9003,6 +9003,7 @@ function efREmpresas(){
   window._efInadCache=null;
   const f=efFiltros, todas=efLinhasEmpresasPorBox();
   const linhas=todas.filter(({b,e,c})=>{
+    if(!efEmpGrupoBate(c,e)) return false;
     if(!efBateBusca(e||{}, b?b.numero:null)) return false;
     if(f.situacao && f.situacao!=='todos' && c.k!==f.situacao) return false;
     if(f.ativo!=='todos' && (!e || (f.ativo==='sim')!==!!e.ativo)) return false;
@@ -9020,7 +9021,7 @@ function efREmpresas(){
   const aviso = (com.length||leg.length) && efPode('cadastrar') ? `<div class="ef-card" style="border-color:rgba(167,139,250,.5);background:rgba(167,139,250,.07);">
       ${com.length?`<div class="parc-sec-t" style="font-size:12px;margin-bottom:4px;">⚙️ Fechados no Comercial com endereço fiscal — falta cadastrar</div>${com.map(l=>`<div class="ef-li" style="cursor:default;"><span><strong>${cfgEsc(l.nome)}</strong> <span style="color:var(--text-muted);font-size:11px;">${cfgEsc(l.cnpj||'')}</span></span><button class="parc-mini-btn" style="color:var(--green);" onclick="efEmpAbrir(null,null,{razao:'${cfgEsc(l.nome).replace(/'/g,"\\'")}',cnpj:'${cfgEsc(l.cnpj||'')}',leadId:'${l.id}',origem:'Comercial'})">+ Cadastrar</button></div>`).join('')}`:''}
       ${leg.length?`<div class="parc-sec-t" style="font-size:12px;margin:8px 0 4px;">Cadastros da versão anterior do módulo</div>${leg.map(x=>`<div class="ef-li" style="cursor:default;"><span>${cfgEsc(x.cliente)}</span><button class="parc-mini-btn" style="color:var(--green);" onclick="efTrazerLegado('${x.id}')">Trazer para o cadastro</button></div>`).join('')}`:''}</div>` : '';
-  return `<div class="filtros-bar" style="gap:6px;flex-wrap:wrap;justify-content:space-between;"><div style="display:flex;gap:6px;flex-wrap:wrap;">${efBusca('Empresa, CNPJ ou box')}
+  return `${efEmpGruposHtml(todas)}<div class="filtros-bar" style="gap:6px;flex-wrap:wrap;justify-content:space-between;"><div style="display:flex;gap:6px;flex-wrap:wrap;">${efBusca('Empresa, CNPJ ou box')}
       ${efSel('situacao',[['todos','Todos os boxes'],['ocup','🔴 Ocupados'],['livre','🟢 Disponíveis'],['analise','🟡 Em análise'],['encerrado','⚫ Encerrados'],['sembox','Empresas sem box']])}
       ${efSel('ativo',[['todos','Ativas e inativas'],['sim','✓ Ativas'],['nao','⊘ Inativas']])}${efSel('gera',[['todos','Gera e não gera'],['sim','✓ Gera financeiro'],['nao','Não gera financeiro']])}
       ${efSel('status',[['todos','Todas as periodicidades'],['mensal','Mensal'],['anual','Anual'],['interno','Interno/gratuito'],['pendente','Pendente de definição']])}</div>
@@ -24114,6 +24115,131 @@ function efDiagCorrigir(){
   efEmp.marcar(id); efModalFechar(); efRefrescar(); mostrarToast('✅ Cobrança ativada — confira no calendário financeiro');
 }
 </script>
+
+<script>
+/* ═════ ENDEREÇO FISCAL · REAJUSTE ANUAL (16/12/2026) ═════
+   Diogo: "todo ano tem que fazer o reajuste desses valores... algum campinho para colocar o percentual
+   de ajuste para atualizar todos os valores". Aplica o % a partir de uma competência (histórico de valores:
+   as competências anteriores continuam com o valor antigo). Cada reajuste fica registrado e pode ser desfeito. */
+const efReaj = cfgStore('ef_reajustes');
+let efReajCarregado=false;
+function efReajPadraoAP(){ const h=new Date(); return (h.getFullYear()+1)+'-01'; }
+function efReajCompAnterior(ap){ let [a,m]=ap.split('-').map(Number); m--; if(!m){ m=12; a--; } return efComp(a,m); }
+function efReajLer(){
+  const g=id=>document.getElementById(id);
+  const pct=parseFloat(String(g('efr-pct').value||'').replace(/\./g,'').replace(',','.'))||0;
+  return { pct, ap:g('efr-ap').value||efReajPadraoAP(), tipo:g('efr-tipo').value, so:g('efr-so').checked, arred:g('efr-arred').value };
+}
+function efReajCandidatas(o){
+  const antes=efReajCompAnterior(o.ap);
+  return efEmpresas().filter(e=>!e.excluido && (o.tipo==='ambos'? (e.periodicidade==='mensal'||e.periodicidade==='anual') : e.periodicidade===o.tipo))
+    .filter(e=>!o.so || (e.ativo!==false && e.gera_fin && !e.gratuidade))
+    .map(e=>{ const atual=efValorEm(e,antes)||efR2(e.valor); let novo=atual*(1+o.pct/100);
+      novo = o.arred==='inteiro' ? Math.round(novo) : o.arred==='cima' ? Math.ceil(novo) : efR2(novo);
+      const jaTem=(e.valores||[]).some(h=>h.a_partir===o.ap && h.reajuste);
+      return { e, atual, novo:efR2(novo), jaTem }; })
+    .filter(x=>x.atual>0)
+    .sort((a,b)=>(efBoxNum(a.e.id)||999)-(efBoxNum(b.e.id)||999));
+}
+async function efReajAbrir(tipo){
+  if(!efExige('valores')) return;
+  if(!efReajCarregado){ await efReaj.carregar(); efReajCarregado=true; }
+  window._efReajSel=null;
+  const lotes=efReaj.lista().filter(l=>!l.desfeito).sort((a,b)=>String(b.em).localeCompare(String(a.em)));
+  efModal('📈 Reajuste anual dos valores','Aplica um percentual a todos os contratos a partir da competência escolhida. As competências anteriores continuam com o valor antigo.',
+    `<div class="form-grid" style="grid-template-columns:repeat(4,1fr);">
+      ${efCampo('Percentual de reajuste',`<div style="display:flex;align-items:center;gap:6px;"><input class="form-input" id="efr-pct" placeholder="Ex.: 5,5" style="max-width:110px;" oninput="efReajPrevia()"><b>%</b></div>`)}
+      ${efCampo('Vale a partir de',`<input type="month" class="form-input" id="efr-ap" value="${efReajPadraoAP()}" onchange="efReajPrevia()">`)}
+      ${efCampo('Contratos',`<select class="form-input" id="efr-tipo" onchange="efReajPrevia()"><option value="ambos"${tipo!=='mensais'&&tipo!=='anuais'?' selected':''}>Mensais e anuais</option><option value="mensal"${tipo==='mensais'?' selected':''}>Só mensais</option><option value="anual"${tipo==='anuais'?' selected':''}>Só anuais</option></select>`)}
+      ${efCampo('Arredondamento',`<select class="form-input" id="efr-arred" onchange="efReajPrevia()"><option value="centavos">Centavos (exato)</option><option value="inteiro">Real inteiro mais próximo</option><option value="cima">Real inteiro para cima</option></select>`)}
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin:10px 0 4px;"><input type="checkbox" id="efr-so" checked onchange="efReajPrevia()"> Só empresas ativas que geram financeiro (sem gratuidade)</label>
+    <div id="efr-previa" style="margin-top:8px;"></div>
+    ${lotes.length?`<div style="margin-top:16px;border-top:1px solid var(--border);padding-top:10px;"><div style="font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;">Reajustes já aplicados</div>
+      ${lotes.slice(0,5).map(l=>`<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:5px 0;border-bottom:1px solid var(--border);"><span><b>${String(l.pct).replace('.',',')}%</b> a partir de ${EF_MESES[+l.a_partir.slice(5)-1]}/${l.a_partir.slice(0,4)} · ${l.itens.length} contrato(s) · ${cfgEsc(l.por||'')} em ${cfgDataBR(l.em)}</span><button class="btn btn-ghost" style="font-size:11px;padding:4px 10px;" onclick="efReajDesfazer('${l.id}')">↩️ Desfazer</button></div>`).join('')}</div>`:''}`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" id="efr-ok" onclick="efReajAplicar()" disabled>Aplicar reajuste</button>`, 860);
+  efReajPrevia();
+  setTimeout(()=>{ const i=document.getElementById('efr-pct'); if(i) i.focus(); },50);
+}
+function efReajPrevia(){
+  const box=document.getElementById('efr-previa'); if(!box) return;
+  const o=efReajLer(), lst=efReajCandidatas(o);
+  const chave=o.tipo+'|'+o.so; if(!window._efReajSel || window._efReajKey!==chave){ window._efReajSel=new Set(lst.map(x=>x.e.id)); window._efReajKey=chave; }
+  const sel=window._efReajSel;
+  const ok=document.getElementById('efr-ok');
+  const marcados=lst.filter(x=>sel.has(x.e.id));
+  const tA=marcados.reduce((s,x)=>s+x.atual,0), tN=marcados.reduce((s,x)=>s+x.novo,0);
+  if(ok){ ok.disabled=!(o.pct && marcados.length); ok.textContent=o.pct?`Aplicar ${String(o.pct).replace('.',',')}% em ${marcados.length} contrato(s)`:'Aplicar reajuste'; }
+  if(!lst.length){ box.innerHTML='<div style="font-size:12.5px;color:var(--text-muted);">Nenhum contrato com valor nesse filtro.</div>'; return; }
+  const ja=lst.filter(x=>x.jaTem&&sel.has(x.e.id)).length;
+  box.innerHTML=`${ja?`<div style="background:rgba(217,119,6,.1);border:1px solid rgba(217,119,6,.35);color:#b45309;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:8px;">⚠️ ${ja} contrato(s) já têm um reajuste a partir de ${EF_MESES[+o.ap.slice(5)-1]}/${o.ap.slice(0,4)}. Aplicar de novo substitui o valor dessa competência (calcula sobre o valor anterior a ela, não acumula).</div>`:''}
+    <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">${marcados.length} de ${lst.length} contrato(s) selecionado(s) · total ${cfgMoeda(tA)} → <b style="color:var(--text-primary);">${cfgMoeda(tN)}</b>${o.pct?` (+${cfgMoeda(tN-tA)})`:''} · desmarque quem não deve ser reajustado</div>
+    <div style="max-height:340px;overflow:auto;border:1px solid var(--border);border-radius:10px;"><table class="parc-tbl" style="font-size:12.5px;"><thead><tr><th style="width:30px;"><input type="checkbox" ${marcados.length===lst.length?'checked':''} onchange="efReajTodos(this.checked)"></th><th>Box</th><th>Empresa</th><th>Tipo</th><th style="text-align:right;">Valor atual</th><th style="text-align:right;">Novo valor</th></tr></thead><tbody>
+    ${lst.map(x=>`<tr onclick="event.stopPropagation()"><td><input type="checkbox" ${sel.has(x.e.id)?'checked':''} onchange="efReajMarcar('${x.e.id}',this.checked)"></td><td>${efBoxNum(x.e.id)??'—'}</td><td><b>${cfgEsc(efNome(x.e))}</b>${x.jaTem?' <span title="Já reajustado nessa competência">⚠️</span>':''}</td><td>${x.e.periodicidade==='anual'?'Anual'+(x.e.mes_anuidade?' ('+EF_MES_ABR[parseInt(x.e.mes_anuidade,10)-1]+')':''):'Mensal'}</td><td style="text-align:right;">${cfgMoeda(x.atual)}</td><td style="text-align:right;font-weight:700;color:${sel.has(x.e.id)&&o.pct?'#1a9e5c':'var(--text-muted)'};">${sel.has(x.e.id)?cfgMoeda(x.novo):'sem reajuste'}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+function efReajMarcar(id,on){ const s=window._efReajSel; on?s.add(id):s.delete(id); efReajPrevia(); }
+function efReajTodos(on){ const o=efReajLer(); window._efReajSel=new Set(on?efReajCandidatas(o).map(x=>x.e.id):[]); efReajPrevia(); }
+function efReajAplicar(){
+  if(!efExige('valores')) return;
+  const o=efReajLer(), sel=window._efReajSel||new Set();
+  const lst=efReajCandidatas(o).filter(x=>sel.has(x.e.id));
+  if(!o.pct || !lst.length) return;
+  const mesTxt=EF_MESES[+o.ap.slice(5)-1]+'/'+o.ap.slice(0,4);
+  if(!confirm(`Aplicar reajuste de ${String(o.pct).replace('.',',')}% em ${lst.length} contrato(s), a partir de ${mesTxt}?\n\nAs competências anteriores continuam com o valor antigo. Dá para desfazer depois.`)) return;
+  const id='reaj-'+Date.now(), agora=new Date().toISOString(), por=cfgUsuario();
+  const itens=[];
+  lst.forEach(x=>{
+    const e=x.e;
+    e.valores=e.valores||[]; if(!e.valores.length && e.valor) e.valores.push({a_partir:'0000-01',valor:efR2(e.valor),motivo:'Valor anterior'});
+    const removidos=e.valores.filter(h=>h.a_partir>=o.ap);
+    e.valores=e.valores.filter(h=>h.a_partir<o.ap);
+    e.valores.push({a_partir:o.ap, valor:x.novo, por, em:agora, motivo:`Reajuste anual ${String(o.pct).replace('.',',')}%`, reajuste:id});
+    const valorAntes=efR2(e.valor); e.valor=x.novo;
+    (e.condicoes_hist=e.condicoes_hist||[]).push({em:agora,por,tipo:'Reajuste anual',de:{valor:x.atual},para:{valor:x.novo,a_partir:o.ap,pct:o.pct}});
+    itens.push({eid:e.id, nome:efNome(e), de:x.atual, para:x.novo, valor_antes:valorAntes, removidos});
+    efEmp.marcar(e.id);
+  });
+  efReaj.dados[id]={id, pct:o.pct, a_partir:o.ap, tipo:o.tipo, arred:o.arred, por, em:agora, itens};
+  efReaj.marcar(id);
+  efAudit('reajuste_anual','config',id,null,{pct:o.pct,a_partir:o.ap,contratos:itens.length},`Reajuste de ${o.pct}% a partir de ${mesTxt}`);
+  efModalFechar(); efRefrescar(); mostrarToast(`✅ Reajuste de ${String(o.pct).replace('.',',')}% aplicado em ${itens.length} contrato(s)`);
+}
+function efReajDesfazer(id){
+  const l=efReaj.dados[id]; if(!l||l.desfeito||!efExige('valores')) return;
+  if(!confirm(`Desfazer o reajuste de ${String(l.pct).replace('.',',')}% (${l.itens.length} contratos)? Os valores voltam ao que eram antes.`)) return;
+  l.itens.forEach(it=>{
+    const e=efEmp.dados[it.eid]; if(!e) return;
+    e.valores=(e.valores||[]).filter(h=>h.reajuste!==id).concat(it.removidos||[]);
+    e.valor=it.valor_antes!=null?it.valor_antes:it.de;
+    (e.condicoes_hist=e.condicoes_hist||[]).push({em:new Date().toISOString(),por:cfgUsuario(),tipo:'Reajuste desfeito',de:{valor:it.para},para:{valor:e.valor}});
+    efEmp.marcar(e.id);
+  });
+  l.desfeito=true; l.desfeito_por=cfgUsuario(); l.desfeito_em=new Date().toISOString(); efReaj.marcar(id);
+  efAudit('reajuste_desfeito','config',id,null,null,`Reajuste de ${l.pct}% desfeito`);
+  efModalFechar(); efRefrescar(); mostrarToast('↩️ Reajuste desfeito');
+}
+</script>
+
+<script>
+/* 16/12/2026 — Endereço Fiscal › Empresas separado em Ativos / Disponíveis / Encerrados (pedido do Diogo:
+   "para não ficar misturado todas as empresas ali"). */
+let efEmpGrupo='ativos';
+const EF_EMP_GRUPOS=[['ativos','🔴 Ativos','ocupados, em análise e empresas sem box'],['disponiveis','🟢 Disponíveis','boxes livres'],['encerrados','⚫ Encerrados','contratos encerrados'],['todos','Todos','']];
+function efEmpGrupoDe(c,e){ if(c.k==='livre') return 'disponiveis'; if(c.k==='encerrado') return 'encerrados'; return 'ativos'; }
+function efEmpGrupoBate(c,e){ return efEmpGrupo==='todos' || efEmpGrupoDe(c,e)===efEmpGrupo; }
+function efEmpGruposHtml(todas){
+  const n=k=>k==='todos'?todas.length:todas.filter(x=>efEmpGrupoDe(x.c,x.e)===k).length;
+  return `<div class="ef-emp-abas">${EF_EMP_GRUPOS.map(([k,l,t])=>`<button class="${efEmpGrupo===k?'on':''}" title="${t}" onclick="efEmpGrupo='${k}';if(efFiltros)efFiltros.situacao='todos';efRender()">${l} <span>${n(k)}</span></button>`).join('')}</div>`;
+}
+</script>
+<style>
+.ef-emp-abas{display:flex;gap:6px;padding:12px 28px 0;flex-wrap:wrap;}
+.ef-emp-abas button{border:1px solid var(--border);background:var(--bg-card);color:var(--text-soft);border-radius:9px;padding:7px 14px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;}
+.ef-emp-abas button span{display:inline-block;min-width:20px;margin-left:4px;padding:1px 7px;border-radius:10px;background:var(--bg-input);font-size:11px;}
+.ef-emp-abas button.on{background:#257de0;border-color:#257de0;color:#fff;}
+.ef-emp-abas button.on span{background:rgba(255,255,255,.22);color:#fff;}
+</style>
 </body>
 </html>
 
