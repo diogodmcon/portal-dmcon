@@ -808,6 +808,7 @@ table.demo-atv input.form-input{width:100%;padding:6px 9px;font-size:12px;} tabl
 .demo-bloco-f{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;}
 .demo-conf{margin-left:auto;font-size:12px;font-weight:700;} .demo-conf.ok{color:var(--green);} .demo-conf.erro{color:#d97706;}
 /* ══ FIM RELATÓRIOS ══ */
+.rel-sec-t{font-size:15px;font-weight:700;margin:22px 0 10px;color:var(--text-primary);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}.rel-sec-t:first-child{margin-top:4px;}.rel-sec-t span{font-size:11.5px;font-weight:400;color:var(--text-muted);}
 </style>
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -22545,10 +22546,12 @@ function relFisRender(){
   const per=`${REL_MESES_LONGOS[mes-1]} de ${ano}`;
   const pt=document.getElementById('rel-fis-periodo'); if(pt) pt.textContent='Competência: '+per;
 
-  let h=`<div class="rel-kpis">
-    ${relKpi('Obrigações do mês', k.tot, `${nEmp} empresas configuradas`, 'a')}
-    ${relKpi('Finalizadas', relPct(k.fin,k.tot), `${k.fin} de ${k.tot} obrigações`, k.fin===k.tot&&k.tot?'ok':'a')}
-    ${relKpi('Empresas 100% concluídas', `${empFin}/${nEmp}`, relPct(empFin,nEmp)+' das empresas')}
+  // Diogo, 17/12/2026: separar claramente apuração de impostos × obrigações acessórias
+  let h=`<h3 class="rel-sec-t">🧾 Apuração de impostos <span>PGDAS, ICMS, IPI, PIS/COFINS, ISS, retidos, IRPJ/CSLL…</span></h3>
+  <div class="rel-kpis">
+    ${relKpi('Apurações do mês', k.tot, `${nEmp} empresas configuradas`, 'a')}
+    ${relKpi('Finalizadas', relPct(k.fin,k.tot), `${k.fin} de ${k.tot} apurações`, k.fin===k.tot&&k.tot?'ok':'a')}
+    ${relKpi('Empresas com apuração 100%', `${empFin}/${nEmp}`, relPct(empFin,nEmp)+' das empresas')}
     ${relKpi('Em conferência', k.conf, 'aguardando aprovação')}
     ${relKpi('Em correção', k.corr, `${corr.length} correção(ões) pedida(s) no mês`, k.corr?'alerta':'')}
     ${relKpi('A fazer', k.apur, 'ainda não enviadas à conferência')}
@@ -22611,7 +22614,18 @@ function relFisRender(){
   const itA=relFisItens(ano,mes,'acess');
   const impsA=[...new Set(itA.map(i=>i.imp))];
   const linhasA=impsA.map(imp=>{ const r=relFisContar(itA.filter(i=>i.imp===imp)); return {label:FOP_LABELS[imp]||String(imp).toUpperCase().replace(/_/g,' '), partes:['fin','conf','corr','apur'].map(b=>({k:b,v:r[b]}))}; });
-  h+=`<div class="rel-card"><div class="rel-card-h"><div><h3>Obrigações acessórias — ${per}</h3><p>EFD, Reinf, MIT, SPED, SINTEGRA, DeSTDA e demais, por situação.</p></div></div>${relEmpilhado(linhasA)}</div>`;
+  const kA=relFisContar(itA), empA={}; itA.forEach(i=>{ const e=(empA[i.c.cnpj]=empA[i.c.cnpj]||{tot:0,fin:0}); e.tot++; if(i.b==='fin') e.fin++; });
+  const nEmpA=Object.keys(empA).length, empFinA=Object.values(empA).filter(e=>e.fin===e.tot).length;
+  h+=`<h3 class="rel-sec-t">🗂️ Obrigações acessórias <span>EFD Contribuições, SPED Fiscal, MIT, Reinf, SINTEGRA, DeSTDA…</span></h3>
+  <div class="rel-kpis">
+    ${relKpi('Acessórias do mês', kA.tot, `${nEmpA} empresas com acessórias`, 'a')}
+    ${relKpi('Finalizadas', relPct(kA.fin,kA.tot), `${kA.fin} de ${kA.tot} acessórias`, kA.fin===kA.tot&&kA.tot?'ok':'a')}
+    ${relKpi('Empresas com acessórias 100%', `${empFinA}/${nEmpA}`, relPct(empFinA,nEmpA)+' das empresas')}
+    ${relKpi('Em conferência', kA.conf, 'aguardando aprovação')}
+    ${relKpi('Em correção', kA.corr, 'voltaram para ajuste', kA.corr?'alerta':'')}
+    ${relKpi('A fazer', kA.apur, 'ainda não enviadas à conferência')}
+  </div>
+  <div class="rel-card"><div class="rel-card-h"><div><h3>Obrigações acessórias — ${per}</h3><p>Por obrigação e situação.</p></div></div>${relEmpilhado(linhasA)}</div>`;
   wrap.innerHTML=h;
 }
 function relFisExcel(){
