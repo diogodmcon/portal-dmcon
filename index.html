@@ -25344,29 +25344,37 @@ function certImpAbrir(){
   i.click();
 }
 function certImpLer(wb, nomeArq){
-  const ws=wb.Sheets[wb.SheetNames[0]], rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
-  const hi=rows.findIndex(r=>r.some(c=>certImpNorm(c)==='empresa') && r.some(c=>certImpNorm(c)==='vencimento'));
+  // procura a aba que tem o cabeçalho EMPRESA + VENCIMENTO (pode não ser a primeira)
+  let rows=[], hi=-1;
+  for(const sn of wb.SheetNames){ const rs=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:''});
+    const h=rs.findIndex(r=>r.some(c=>certImpNorm(c)==='empresa') && r.some(c=>certImpNorm(c)==='vencimento')); if(h>=0){ rows=rs; hi=h; break; } }
   if(hi<0) throw new Error('não achei o cabeçalho (EMPRESA, CNPJ, VENCIMENTO)');
   const H=rows[hi].map(certImpNorm), col=n=>H.indexOf(n);
   const cE=col('empresa'), cD=col('cnpj')>=0?col('cnpj'):H.findIndex(h=>/cnpj|cpf/.test(h)), cV=col('vencimento');
   const cC={}; Object.entries(CERT_CTRL_HDR).forEach(([k,ns])=>{ const i=H.findIndex(h=>ns.includes(h)); if(i>=0) cC[k]=i; });
-  const usadas=new Set([cE,cD,cV,...Object.values(cC)]);
+  const cT=H.findIndex(h=>h==='tipo'||h.startsWith('tipo ')), cEm=H.findIndex(h=>/^(data de )?emissao/.test(h));
+  const usadas=new Set([cE,cD,cV,cT,cEm,...Object.values(cC)]);
+  const tipoDe=v=>{ const t=certImpNorm(v); if(!t || !/cnpj|cpf/.test(t)) return null; const cpf=/cpf/.test(t), a3=/a3/.test(t);
+    return certTipos().find(x=>x.id===(cpf?'ecpf':'ecnpj')+'-'+(a3?'a3':'a1')) || certTipos().find(x=>certImpNorm(x.nome)===t) || null; };
   const base=(typeof opClientes!=='undefined'?opClientes:[]).filter(c=>c);
   const porDoc={}, porNome={}; base.forEach(c=>{ const d=String(c.cnpj||'').replace(/\D/g,''); if(d) porDoc[d]=c; porNome[certImpNorm(c.nome)]=c; });
   const doPortal={}; certLista().filter(r=>r.origem!=='planilha' && r.status!=='cancelado' && !r.renovado_por && !r.nao_renovar).forEach(r=>{ const d=String(r.doc||'').replace(/\D/g,''); if(d) doPortal[d]=r; });
-  const itens=[];
+  const itens=[], ignorados=[];
   rows.slice(hi+1).forEach((r,ix)=>{
     const nome=String(r[cE]||'').replace(/\s+/g,' ').trim(); if(!nome && !r[cD] && !r[cV]) return;
     const doc=certImpDoc(r[cD]), venc=certImpData(r[cV]);
+    // Diogo, 17/12/2026: linha sem CNPJ é a matriz (não é cliente; controlamos só o certificado da filial) → fica de fora
+    if(!doc.d){ ignorados.push(nome); return; }
     const ctrl={}; Object.entries(cC).forEach(([k,i])=>{ const v=String(r[i]==null?'':r[i]).trim(); if(v) ctrl[k]=v; });
     const obs=r.map((v,i)=>usadas.has(i)?'':String(v==null?'':v).trim()).filter(Boolean).join(' · ');
     const cli=(doc.d&&porDoc[doc.d])||porNome[certImpNorm(nome)]||null;
     const id='cert-pl-'+(doc.d||certImpNorm(nome).replace(/ /g,'-'));
-    itens.push({linha:hi+ix+2, nome, doc, venc, ctrl, obs, cli, id, ja:doc.d?doPortal[doc.d]:null});
+    const tp=cT>=0?tipoDe(r[cT]):null, emi=cEm>=0?certImpData(r[cEm]):'';
+    itens.push({linha:hi+ix+2, nome, doc, venc, ctrl, obs, cli, id, tp, emi, ja:doc.d?doPortal[doc.d]:null});
   });
   // mesma empresa duas vezes na planilha: fica a de vencimento mais longe
   const vistos={}; itens.forEach(it=>{ const o=vistos[it.id]; if(!o || String(it.venc)>String(o.venc)){ if(o) o.dup=true; vistos[it.id]=it; } else it.dup=true; });
-  return {arquivo:nomeArq, itens};
+  return {arquivo:nomeArq, itens, ignorados};
 }
 function certImpPrevia(){
   const L=certImpDados.itens.filter(i=>!i.dup), imp=L.filter(i=>!i.ja), ja=L.filter(i=>i.ja);
@@ -25382,9 +25390,9 @@ function certImpPrevia(){
       <div class="cert-kpi k-ok"><div class="l">Em dia</div><div class="v">${c('ok')}</div></div></div>
     <div style="font-size:12.5px;line-height:1.6;">
       ✅ <b>${imp.length}</b> certificados serão importados${atual?` (${atual} já vieram antes e serão atualizados)`:''}.<br>
-      ℹ️ Entram como <b>já emitidos</b>, com o vencimento da planilha, tipo <b>"Não informado"</b> e <b>fora do fechamento do parceiro</b>. As colunas de procurações e cadastros ficam em cada certificado (📋 Procurações e cadastros).
+      ℹ️ Entram como <b>já emitidos</b>, com o vencimento da planilha${imp.some(i=>i.tp)?` (${imp.filter(i=>i.tp).length} com tipo informado)`:''}; sem tipo na planilha ficam <b>"Não informado"</b>. Todos ficam <b>fora do fechamento do parceiro</b>. As colunas de procurações e cadastros ficam em cada certificado (📋 Procurações e cadastros).
     </div>
-    ${lista('⚠️ Sem CNPJ na planilha — complete depois', semDoc, i=>cfgEsc(i.nome))}
+    ${lista('⏭️ Ignorados — sem CNPJ (matriz, não é cliente)', (certImpDados.ignorados||[]).map(n=>({nome:n})), i=>cfgEsc(i.nome))}
     ${lista('⚠️ Sem vencimento — não aparecem nos alertas até completar', semV, i=>cfgEsc(i.nome)+' '+cfgEsc(i.doc.fmt))}
     ${lista('🔍 Não encontrados na base de clientes', fora, i=>cfgEsc(i.nome)+' <span style="color:var(--text-muted)">'+cfgEsc(i.doc.fmt||'sem CNPJ')+'</span>')}
     ${lista('🔢 CNPJ/CPF completado com zero à esquerda (o Excel tinha cortado)', ajust, i=>cfgEsc(i.nome)+' → '+cfgEsc(i.doc.fmt))}
@@ -25396,8 +25404,8 @@ function certImpGravar(){
   const L=certImpDados.itens.filter(i=>!i.dup && !i.ja), agora=new Date().toISOString(), u=cfgUsuario();
   L.forEach(i=>{
     const a=certReg.dados[i.id]||{};
-    const r={...a, id:i.id, cliente:a.cliente||(i.cli?i.cli.nome:i.nome), doc:i.doc.fmt||a.doc||'', tipo:a.tipo||'', tipo_nome:a.tipo_nome||'Não informado',
-      status:a.status==='cancelado'?'cancelado':'emitido', emitido_em:a.emitido_em||'', vencimento:i.venc||a.vencimento||'', meses:a.meses||'', parceiro:false,
+    const r={...a, id:i.id, cliente:a.cliente||(i.cli?i.cli.nome:i.nome), doc:i.doc.fmt||a.doc||'', tipo:(i.tp&&i.tp.id)||a.tipo||'', tipo_nome:(i.tp&&i.tp.nome)||a.tipo_nome||'Não informado',
+      status:a.status==='cancelado'?'cancelado':'emitido', emitido_em:i.emi||a.emitido_em||'', vencimento:i.venc||a.vencimento||'', meses:(i.tp&&i.tp.meses)||a.meses||'', parceiro:false,
       origem:'planilha', nome_planilha:i.nome, controles:{...(a.controles||{}), ...i.ctrl}, obs:a.obs||i.obs||'',
       solicitado_em:a.solicitado_em||'', criado_em:a.criado_em||agora, solicitado_por:a.solicitado_por||u, importado_em:agora, importado_por:u, _ts:Date.now()};
     certReg.dados[i.id]=r; certReg.sujos.add(i.id);
