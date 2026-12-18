@@ -25499,18 +25499,31 @@ function socPedirCnpj(proc, depois){
     `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="socCnpjSalvar('${proc.id}')">Salvar CNPJ${depois?' e marcar o item':''}</button>`, 520);
   setTimeout(()=>{ const i=document.getElementById('socc-cnpj'); if(i) i.focus(); },50);
 }
+// dígitos verificadores do CNPJ (confere se o número digitado é válido, mesmo sem a Receita)
+function cnpjDvOk(v){ const d=cnpjDigitos(v); if(d.length!==14 || /^(\d)\1+$/.test(d)) return false;
+  const calc=n=>{ const pesos=n===12?[5,4,3,2,9,8,7,6,5,4,3,2]:[6,5,4,3,2,9,8,7,6,5,4,3,2]; let t=0; for(let i=0;i<n;i++) t+=+d[i]*pesos[i]; const r=t%11; return r<2?0:11-r; };
+  return calc(12)===+d[12] && calc(13)===+d[13]; }
 async function socCnpjBuscar(){
   const v=document.getElementById('socc-cnpj').value, info=document.getElementById('socc-info');
   info.textContent='Buscando…';
   try{ const r=await cnpjConsultar(v); window._soccRazao=r.razao; document.getElementById('socc-cnpj').value=cnpjFormatar(r.cnpj);
     info.innerHTML=`🏢 <b>${cfgEsc(r.razao)}</b> · ${cfgEsc(r.cidade||'')}/${cfgEsc(r.uf||'')}`; document.getElementById('socc-ren-wrap').style.display='flex'; }
-  catch(e){ info.textContent='⚠️ '+e.message; }
+  catch(e){
+    // Diogo, 18/12/2026: CNPJ aberto há poucos dias ainda não aparece na consulta pública → deixa salvar
+    if(/não encontrado/i.test(e.message) && cnpjDvOk(v)){
+      document.getElementById('socc-cnpj').value=cnpjFormatar(v);
+      info.innerHTML=`<span style="color:#1a9e5c;">✅ CNPJ válido.</span> Ainda não aparece na consulta pública — é normal para empresa aberta há poucos dias. <b>Pode salvar normalmente.</b>
+        <div style="margin-top:8px;">${efCampo('Nome empresarial (opcional, do comprovante do CNPJ)','<input class="form-input" id="socc-razao" placeholder="Ex.: ORLAVIA COMERCIO EXTERIOR LTDA" oninput="window._soccRazao=this.value.trim()||null;document.getElementById(\'socc-ren-wrap\').style.display=this.value.trim()?\'flex\':\'none\'">',true)}</div>`;
+    } else if(/não encontrado/i.test(e.message)) info.innerHTML='⚠️ CNPJ não encontrado e <b>os números não conferem</b> (dígito verificador inválido). Confira se digitou certo.';
+    else info.textContent='⚠️ '+e.message+' — se o número estiver certo, pode salvar mesmo assim.';
+  }
 }
 async function socCnpjSalvar(procId){
   const proc=(processosSoc||[]).find(p=>p.id===procId); if(!proc) return;
   const d=cnpjDigitos(document.getElementById('socc-cnpj').value);
   const ok=['constituicao','transferencia'].includes(proc.tipo)?d.length===14:d.length>=11;
   if(!ok){ mostrarToast('⚠️ Informe um CNPJ válido (14 números)'); return; }
+  if(d.length===14 && !cnpjDvOk(d) && !confirm('Os números deste CNPJ não conferem (dígito verificador inválido). Salvar mesmo assim?')) return;
   proc.cnpj=d.length===14?cnpjFormatar(d):d;
   const ren=document.getElementById('socc-ren'); if(ren && ren.checked && window._soccRazao && document.getElementById('socc-ren-wrap').style.display!=='none') proc.nome=window._soccRazao;
   window._soccRazao=null; efModalFechar();
@@ -25644,6 +25657,31 @@ async function cliSocEscolher(procId){
   try{ const m=document.getElementById('modal-checklist-soc'); if(m&&m.classList.contains('open')&&procModalId) setTimeout(()=>abrirChecklist(procModalId,'info'),300); }catch(e){} return r; }; })();
 </script>
 
+<script>
+/* CNPJ EM TEMPO REAL (18/12/2026): quando a consulta gratuita (BrasilAPI) não acha o CNPJ — empresa aberta há
+   poucos dias — o portal pergunta ao CNPJá pela função "consulta-cnpj" do Supabase (a chave fica lá, não no site). */
+(function(){
+  const _orig=cnpjConsultar;
+  cnpjConsultar=async function(cnpj){
+    try{ return await _orig.apply(this, arguments); }
+    catch(e){
+      if(!/não encontrado|indispon|sem conexão|Muitas consultas/i.test(e.message)) throw e;
+      const d=cnpjDigitos(cnpj);
+      let res;
+      try{ res=await sb.functions.invoke('consulta-cnpj', { body:{ cnpj:d } }); }catch(e2){ throw e; }
+      if(!res || res.error || !res.data || res.data.erro || !res.data.razao){
+        let msg=res&&res.data&&res.data.erro;
+        try{ if(!msg && res&&res.error&&res.error.context&&res.error.context.json){ const j=await res.error.context.json(); msg=j&&j.erro; } }catch(_){}
+        if(msg && !/não encontrado/i.test(msg)) console.warn('CNPJá:', msg);
+        throw e;   // mantém a mensagem original (e o aviso de "CNPJ válido, pode salvar")
+      }
+      const j=res.data, uf=String(j.uf||'').toUpperCase();
+      const r={ cnpj:d, razao:j.razao, fantasia:j.fantasia||'', cidade:cnpjCidadeDaBase(j.cidade, uf)||cnpjTitulo(j.cidade||''), uf, situacao:j.situacao||'', fonte:'cnpja' };
+      _cnpjCache[d]=r; return r;
+    }
+  };
+})();
+</script>
 </body>
 </html>
 
