@@ -1290,7 +1290,7 @@ table.demo-atv input.form-input{width:100%;padding:6px 9px;font-size:12px;} tabl
       <div class="kpi-mini k3"><div class="kpi-lbl">Em Andamento</div><div class="kpi-val" id="parc-kpi-and">0</div><div class="kpi-tag tag-warn">negociando</div></div>
       <div class="kpi-mini k5"><div class="kpi-lbl">Honorário Gerado</div><div class="kpi-val" id="parc-kpi-hon" style="font-size:15px">R$ 0</div><div class="kpi-tag tag-purple">mensal recorrente</div></div>
       <div class="kpi-mini k3"><div class="kpi-lbl">Comissão a Pagar</div><div class="kpi-val" id="parc-kpi-com" style="font-size:15px">R$ 0</div><div class="kpi-tag tag-warn">vencidas</div></div>
-      <div class="kpi-mini k4"><div class="kpi-lbl">Sem Contato 60d+</div><div class="kpi-val" id="parc-kpi-semcontato">0</div><div class="kpi-tag tag-red">retomar contato</div></div>
+      <!-- Diogo, 18/12/2026: "pode tirar aquele último contato lá em parceiros" — removidos o card Sem contato 60d+ e a coluna Último contato -->
     </div>
 
     <div style="margin:0 28px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px;">
@@ -7116,7 +7116,7 @@ function parcRender(){
   wrap.innerHTML = `<table class="parc-tbl"><thead><tr>
       <th>Parceiro</th><th>Atuação</th><th>Acordo padrão</th>
       <th class="num">Indicou</th><th class="num">Fechou</th><th class="num">Andamento</th><th class="num">Conversão</th>
-      <th>Honorário gerado</th><th>Comissão a pagar</th><th>Último contato</th><th></th></tr></thead><tbody>
+      <th>Honorário gerado</th><th>Comissão a pagar</th><th></th></tr></thead><tbody>
     ${linhas.map(({p,s,aPagar})=>{
       const ult=parcUltimoContato(p), dias=parcDiasDesde(ult);
       const corC = dias===null?'var(--text-muted)':dias>=90?'var(--red)':dias>=60?'var(--orange)':'var(--green)';
@@ -7134,7 +7134,6 @@ function parcRender(){
         <td class="num">${s.total?s.conv+'%':'—'}</td>
         <td style="font-weight:700;color:var(--text-primary);white-space:nowrap;">${s.hon?parcMoeda(s.hon):'—'}</td>
         <td style="font-weight:700;white-space:nowrap;color:${aPagar?'var(--orange)':'var(--text-muted)'};">${aPagar?parcMoeda(aPagar):'—'}</td>
-        <td style="white-space:nowrap;"><span style="color:${corC};font-weight:600;">${ult?parcDataBR(ult)+(dias!==null?` <span style="font-size:10px;">(${dias}d)</span>`:''):'sem registro'}</span>${prox}</td>
         <td style="text-align:right;white-space:nowrap;">${wa}</td>
       </tr>`;
     }).join('')}</tbody></table>`;
@@ -7508,7 +7507,7 @@ function parcExportarExcel(){
     'Acordo padrão':parcComTexto(p),'Pagamento':p.cond_pagamento||'','Formalizado':p.cond_formal||'','Condições (detalhes)':p.cond_detalhes||'',
     'Indicações':s.total,'Fechadas':s.fech,'Em andamento':s.and,'Perdidas':s.perd,'Conversão %':s.conv,'Honorário mensal gerado':s.hon,
     'Comissão paga':pc.filter(x=>x.paga).reduce((a,x)=>a+x.valor,0),'Comissão a pagar':pc.filter(x=>!x.paga&&x.vencida).reduce((a,x)=>a+x.valor,0),
-    'Último contato':parcDataBR(parcUltimoContato(p)) }; })
+}; })
     .sort((a,b)=>b['Fechadas']-a['Fechadas']||b['Indicações']-a['Indicações']);
   const aba2=Object.values(parcIndicacoes).filter(i=>!i.excluido&&parceiros[i.parceiroId]&&!parceiros[i.parceiroId].excluido&&parcNoAno(i)).map(i=>{
     const e=parcIndicEfetiva(i), p=parceiros[i.parceiroId]; return {
@@ -10996,7 +10995,7 @@ function abrirChecklist(procId, aba){
         </div>
         ${(()=>{
           const L=comLeadDoProcesso(proc);
-          if(!proc.leadOrigemId) return '';
+          if(!proc.leadOrigemId) return socVincBox(proc);
           if(!L) return `<div style="background:var(--bg-input);border-radius:10px;padding:14px;grid-column:1/-1;font-size:12px;color:var(--text-muted);">🤝 Dados do Comercial: o lead de origem não está mais no funil. A mensagem inicial do chat guarda o resumo que foi enviado.</div>`;
           const cel=(rot,val,full)=>val?`<div style="${full?'grid-column:1/-1;':''}"><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:3px;">${rot}</div><div style="font-size:13px;color:var(--text-primary);white-space:pre-wrap;">${_htmlSeguro(val)}</div></div>`:'';
           return `<div id="soc-dados-comercial" style="background:var(--cyan-glow);border:1px solid rgba(0,170,221,.25);border-radius:10px;padding:14px;grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -11008,13 +11007,10 @@ function abrirChecklist(procId, aba){
             ${cel('Vendedor', L.responsavel)}
             ${cel('Fechado em', L.mes_conclusao)}
             ${cel('Observações do Comercial', L.observacoes, true)}
+            <div style="grid-column:1/-1;font-size:11px;color:var(--text-muted);">🔗 Vinculado ao lead <b>${cfgEsc(L.nome||'')}</b> · <a href="#" onclick="event.preventDefault();socVincAbrir('${proc.id}')" style="color:var(--cyan);">trocar vínculo</a></div>
           </div>`;
         })()}
-        ${proc.temComissao?`
-        <div style="background:rgba(255,140,66,.1);border:1px solid rgba(255,140,66,.3);border-radius:10px;padding:14px;grid-column:1/-1;">
-          <div style="font-size:10px;color:var(--orange);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;">💰 Comissão</div>
-          <div style="font-size:13px;font-weight:600;color:var(--orange);">${proc.parceiro||'—'} · ${proc.comissaoPaga?'✓ Paga':'⏳ Pendente'}</div>
-        </div>`:''}
+        ${socComissaoBox(proc)}
       </div>
     </div>`:''}
 
@@ -25454,6 +25450,188 @@ function certImpGravar(){
   certReg.gravar();
   efModalFechar(); certVencFiltro='atencao'; certRender(); certAtualizarBadge();
   mostrarToast(`✅ ${L.length} certificados importados`);
+}
+</script>
+
+<script>
+/* ════════════════════════════════════════════════════════════════════════
+   AMARRAÇÃO COMERCIAL ↔ SOCIETÁRIO ↔ BASE DE CLIENTES ↔ PARCEIROS (18/12/2026)
+   Diogo: "fechou com o parceiro 3 clientes (empresa 1, 2, 3)… quando abrir o CNPJ lá no societário tem que ser
+   obrigado a informar o CNPJ e vincular no comercial… não pode concluir sem colocar o CNPJ… na base de clientes
+   tem que ter um botão vincular ao societário".
+   • Processo não conclui (checklist 100%) sem CNPJ válido.
+   • No processo: vincular/trocar o lead do Comercial (traz parceiro e comissão; CNPJ volta para o lead sozinho).
+   • Quadro de comissão do processo vem do cadastro de Parceiros (indicação do lead), não mais de texto digitado.
+   • Base de clientes: mostra de qual processo/lead/parceiro o cliente veio e permite vincular ao Societário.
+   ════════════════════════════════════════════════════════════════════════ */
+const SOC_TIPO_NOME={constituicao:'Constituição',alteracao:'Alteração',transferencia:'Transferência',mei:'Migração MEI',baixa:'Baixa de Empresa',outros:'Outros Serviços'};
+function socCnpjOk(proc){ const d=cnpjDigitos(proc&&proc.cnpj); return ['constituicao','transferencia'].includes(proc.tipo) ? d.length===14 : d.length>=11; }
+function socLeadNome(id){ const L=(typeof leads!=='undefined'?leads:[]).find(l=>String(l.id)===String(id)); return L?L.nome:''; }
+function socProcDoLead(leadId, exceto){ return (processosSoc||[]).find(p=>p.id!==exceto && String(p.leadOrigemId)===String(leadId)); }
+
+// ── 1) CNPJ obrigatório para concluir ──
+const _socToggleOrig=toggleChecklist;
+toggleChecklist=function(procId, idx, el){
+  const proc=(processosSoc||[]).find(p=>p.id===procId); if(!proc) return;
+  const i=Number(idx), vaiMarcar=!proc.feitos.includes(i), items=CL_SOC[proc.tipo]||[];
+  if(vaiMarcar && proc.status!=='finalizado' && items.length && proc.feitos.length+1>=items.length && !socCnpjOk(proc)){
+    socPedirCnpj(proc, ()=>{
+      // o item pode ter sido redesenhado enquanto o CNPJ era informado: usa o elemento atual (ou um substituto)
+      let alvo=document.querySelector(`[onclick="toggleChecklist('${procId}',${i},this)"]`);
+      if(!alvo || !alvo.querySelector('div')){ alvo=document.createElement('div'); alvo.innerHTML='<div></div><span></span>'; }
+      _socToggleOrig(procId, idx, alvo); try{ abrirChecklist(procId,'checklist'); }catch(e){} });
+    return;
+  }
+  return _socToggleOrig.apply(this, arguments);
+};
+function socPedirCnpj(proc, depois){
+  window._socCnpjDepois=depois||null;
+  efModal('🏢 Informe o CNPJ para concluir', cfgEsc(proc.nome),
+    `<div style="font-size:12.5px;margin-bottom:10px;">O processo só pode ser concluído com o CNPJ da empresa. Ele vai também para o lead do Comercial vinculado e para a base de clientes.</div>
+     ${efCampo('CNPJ',`<div style="display:flex;gap:6px;"><input class="form-input" id="socc-cnpj" value="${cfgEsc(proc.cnpj||'')}" placeholder="00.000.000/0000-00"><button class="btn btn-ghost" style="white-space:nowrap;" onclick="socCnpjBuscar()">🔎 Buscar na Receita</button></div>`,true)}
+     <div id="socc-info" style="font-size:12px;margin-top:6px;color:var(--text-muted);"></div>
+     <label style="display:none;gap:8px;align-items:center;font-size:12.5px;margin-top:8px;" id="socc-ren-wrap"><input type="checkbox" id="socc-ren" checked> Trocar o nome do processo pela razão social</label>`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="socCnpjSalvar('${proc.id}')">Salvar CNPJ${depois?' e concluir':''}</button>`, 520);
+  setTimeout(()=>{ const i=document.getElementById('socc-cnpj'); if(i) i.focus(); },50);
+}
+async function socCnpjBuscar(){
+  const v=document.getElementById('socc-cnpj').value, info=document.getElementById('socc-info');
+  info.textContent='Buscando…';
+  try{ const r=await cnpjConsultar(v); window._soccRazao=r.razao; document.getElementById('socc-cnpj').value=cnpjFormatar(r.cnpj);
+    info.innerHTML=`🏢 <b>${cfgEsc(r.razao)}</b> · ${cfgEsc(r.cidade||'')}/${cfgEsc(r.uf||'')}`; document.getElementById('socc-ren-wrap').style.display='flex'; }
+  catch(e){ info.textContent='⚠️ '+e.message; }
+}
+async function socCnpjSalvar(procId){
+  const proc=(processosSoc||[]).find(p=>p.id===procId); if(!proc) return;
+  const d=cnpjDigitos(document.getElementById('socc-cnpj').value);
+  const ok=['constituicao','transferencia'].includes(proc.tipo)?d.length===14:d.length>=11;
+  if(!ok){ mostrarToast('⚠️ Informe um CNPJ válido (14 números)'); return; }
+  proc.cnpj=d.length===14?cnpjFormatar(d):d;
+  const ren=document.getElementById('socc-ren'); if(ren && ren.checked && window._soccRazao && document.getElementById('socc-ren-wrap').style.display!=='none') proc.nome=window._soccRazao;
+  window._soccRazao=null; efModalFechar();
+  await salvarProcessoSupabase(proc);
+  mostrarToast('✅ CNPJ salvo no processo');
+  const f=window._socCnpjDepois; window._socCnpjDepois=null;
+  if(f) f(); else { try{ renderSocGrid(); abrirChecklist(procId,'info'); }catch(e){} }
+}
+
+// ── 2) vincular processo ↔ lead do Comercial ──
+function socVincBox(proc){
+  const semCnpj=!socCnpjOk(proc);
+  return `<div style="background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.35);border-radius:10px;padding:14px;grid-column:1/-1;">
+    <div style="font-size:10px;color:#d97706;text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;">🔗 Comercial</div>
+    <div style="font-size:12.5px;margin-bottom:8px;">Este processo <b>não está vinculado a um lead do Comercial</b>. Vincule para trazer o honorário, o vendedor e o <b>parceiro que indicou</b> (comissão) — e para o CNPJ chegar ao Comercial.</div>
+    <button class="btn btn-primary" style="font-size:12px;" onclick="socVincAbrir('${proc.id}')">🔗 Vincular ao Comercial</button>
+    ${semCnpj?` <button class="btn btn-ghost" style="font-size:12px;" onclick="socPedirCnpj((processosSoc||[]).find(p=>p.id==='${proc.id}'))">🏢 Informar CNPJ</button>`:''}
+  </div>`;
+}
+let socVincBusca='';
+function socVincAbrir(procId){
+  const proc=(processosSoc||[]).find(p=>p.id===procId); if(!proc) return;
+  window._socVincProc=procId; socVincBusca='';
+  efModal('🔗 Vincular ao Comercial', cfgEsc(proc.nome)+' · escolha o lead que gerou este processo',
+    `<input class="form-input" id="socv-busca" placeholder="🔎 Buscar lead, parceiro ou vendedor (ex.: empresa 1, Edvan)" oninput="socVincBusca=this.value;socVincLista()" style="margin-bottom:8px;">
+     <div id="socv-lista" style="max-height:380px;overflow:auto;"></div>
+     <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:10px;"><input type="checkbox" id="socv-ren" checked> Se o lead estiver com nome provisório (ex.: "Empresa 1"), trocar pelo nome deste processo</label>`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button>${proc.leadOrigemId?`<button class="btn btn-ghost" onclick="socVincDesfazer('${procId}')">Desvincular</button>`:''}`, 720);
+  socVincLista();
+}
+function socVincLista(){
+  const box=document.getElementById('socv-lista'); if(!box) return;
+  const proc=(processosSoc||[]).find(p=>p.id===window._socVincProc); if(!proc) return;
+  const q=finNorm(socVincBusca);
+  let L=(typeof leads!=='undefined'?leads:[]).filter(l=>l.etapa==='fechado' || String(l.id)===String(proc.leadOrigemId));
+  const info=l=>{ const ind=typeof parcIndicDoLead==='function'?parcIndicDoLead(l.id):null, p=ind&&parceiros[ind.parceiroId], outro=socProcDoLead(l.id, proc.id); return {ind,p,outro}; };
+  if(q) L=L.filter(l=>{ const x=info(l); return finNorm([l.nome,l.responsavel,l.origem,x.p&&x.p.nome,l.cnpj].join(' ')).includes(q); });
+  L.sort((a,b)=>{ const oa=info(a).outro?1:0, ob=info(b).outro?1:0; return oa-ob || (leadSemCnpj(b)?1:0)-(leadSemCnpj(a)?1:0) || String(b.mes_conclusao||'').localeCompare(String(a.mes_conclusao||'')); });
+  box.innerHTML=L.length?L.slice(0,150).map(l=>{ const x=info(l), atual=String(l.id)===String(proc.leadOrigemId);
+    return `<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-bottom:1px solid var(--border);${atual?'background:var(--cyan-glow);':''}">
+      <div style="flex:1;min-width:0;"><b>${cfgEsc(l.nome||'')}</b> ${x.p?`<span class="cert-pill" style="background:rgba(255,140,66,.12);color:var(--orange);">🤝 ${cfgEsc(x.p.nome)}</span>`:''} ${leadSemCnpj(l)?'<span class="cert-pill" style="background:rgba(217,119,6,.12);color:#d97706;">⏳ sem CNPJ</span>':''}
+        <div class="fin-sub">${cfgEsc(l.responsavel||'')}${l.mes_conclusao?' · fechado em '+cfgEsc(l.mes_conclusao):''}${l.cnpj?' · '+cfgEsc(l.cnpj):''}${x.outro?` · <span style="color:#d97706;">já vinculado a "${cfgEsc(x.outro.nome)}"</span>`:''}</div></div>
+      ${atual?'<span class="fin-sub">✓ vinculado</span>':`<button class="btn btn-primary fin-btn" onclick="socVincEscolher('${l.id}')">Vincular</button>`}</div>`; }).join('')
+    :'<div class="rel-vazio">Nenhum lead fechado encontrado.</div>';
+}
+async function socVincEscolher(leadId){
+  const proc=(processosSoc||[]).find(p=>p.id===window._socVincProc); const L=(leads||[]).find(l=>String(l.id)===String(leadId)); if(!proc||!L) return;
+  const outro=socProcDoLead(leadId, proc.id);
+  if(outro && !confirm(`Este lead já está vinculado ao processo "${outro.nome}".\nVincular também a "${proc.nome}"?`)) return;
+  const ren=document.getElementById('socv-ren')?.checked;
+  proc.leadOrigemId=L.id;
+  if(ren && leadSemCnpj(L) && !leadEmpDe(L.id)){ L.nome=proc.nome; try{ salvarLeadSupabase(L); }catch(e){} }
+  efModalFechar();
+  await salvarProcessoSupabase(proc);   // se já tem CNPJ, ele vai para o lead sozinho
+  try{ renderKanban(); }catch(e){} try{ renderSocGrid(); }catch(e){}
+  mostrarToast('🔗 Processo vinculado ao lead do Comercial');
+  try{ abrirChecklist(proc.id,'info'); }catch(e){}
+}
+async function socVincDesfazer(procId){
+  const proc=(processosSoc||[]).find(p=>p.id===procId); if(!proc||!confirm('Desvincular este processo do lead do Comercial?')) return;
+  proc.leadOrigemId=''; efModalFechar(); await salvarProcessoSupabase(proc); try{ abrirChecklist(procId,'info'); }catch(e){}
+}
+
+// ── 3) comissão do parceiro no processo ──
+function socComissaoBox(proc){
+  const L=comLeadDoProcesso(proc), ind=L&&typeof parcIndicDoLead==='function'?parcIndicDoLead(L.id):null, p=ind&&parceiros[ind.parceiroId];
+  const caixa=(cor,corpo)=>`<div style="background:rgba(255,140,66,.1);border:1px solid rgba(255,140,66,.3);border-radius:10px;padding:14px;grid-column:1/-1;">
+    <div style="font-size:10px;color:var(--orange);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;">💰 Parceiro e comissão</div>${corpo}</div>`;
+  if(p){
+    const ps=parcComParcelas(ind)||[], pagas=ps.filter(x=>x.paga), pend=ps.filter(x=>!x.paga);
+    return caixa('', `<div style="font-size:13px;font-weight:600;color:var(--orange);">🤝 ${cfgEsc(p.nome)}${p.empresa?' · '+cfgEsc(p.empresa):''}</div>
+      <div class="fin-sub" style="margin-top:4px;">Acordo: ${cfgEsc(parcComTexto(ind)||'—')}</div>
+      <div style="font-size:12.5px;margin-top:6px;">${ps.length?`${pagas.length} parcela(s) paga(s) · ${pend.length} pendente(s)${pend.length?' · próxima: '+relMoeda(pend[0].valor)+' ('+pend[0].tipo+')':''}`:'Comissão gerada quando o lead estiver como Fechado.'}</div>
+      <div style="margin-top:8px;"><button class="fin-link" onclick="parcAbrir('${p.id}')">abrir parceiro</button> · <button class="fin-link" onclick="abrirEdicaoLead('${L.id}')">ajustar no lead</button></div>`);
+  }
+  if(L) return proc.temComissao||(L.origem||'').toLowerCase().includes('indica')
+    ? caixa('', `<div style="font-size:12.5px;">⚠️ ${proc.temComissao&&proc.parceiro?`Comissão anotada como "<b>${cfgEsc(proc.parceiro)}</b>", mas`:'Lead de indicação, mas'} <b>sem parceiro vinculado</b> no Comercial — a comissão não está sendo controlada.</div>
+        <button class="btn btn-primary" style="font-size:12px;margin-top:8px;" onclick="abrirEdicaoLead('${L.id}')">🤝 Escolher o parceiro no lead</button>`)
+    : '';
+  if(proc.temComissao) return caixa('', `<div style="font-size:12.5px;">⚠️ Comissão anotada como "<b>${cfgEsc(proc.parceiro||'—')}</b>", mas o processo não está vinculado ao Comercial. Vincule ao lead (acima) e escolha o parceiro nele.</div>`);
+  return '';
+}
+
+// ── 4) base de clientes: de onde veio + vincular ao Societário ──
+function cliSocDoCliente(cnpj){ const d=cnpjDigitos(cnpj); return d?(processosSoc||[]).filter(p=>cnpjDigitos(p.cnpj)===d):[]; }
+function cliSocBox(cnpj){
+  const ps=cliSocDoCliente(cnpj);
+  if(ps.length) return ps.map(p=>{ const L=comLeadDoProcesso(p), ind=L&&parcIndicDoLead(L.id), pa=ind&&parceiros[ind.parceiroId];
+    return `<div>📁 Societário: <b>${cfgEsc(p.nome)}</b> (${cfgEsc(SOC_TIPO_NOME[p.tipo]||p.tipo)}${p.status==='finalizado'?' · concluído':''})${L?` · 🔗 lead <b>${cfgEsc(L.nome)}</b>`:' · <span style="color:#d97706;">sem lead do Comercial</span>'}${pa?` · 🤝 ${cfgEsc(pa.nome)}`:''}</div>`; }).join('');
+  return `<div style="color:#d97706;">Não vinculado a nenhum processo do Societário.</div><button type="button" class="btn btn-ghost" style="font-size:12px;margin-top:6px;" onclick="cliSocVincAbrir()">🔗 Vincular ao Societário</button>`;
+}
+function cliSocAtualizar(){ const b=document.getElementById('edit-soc-vinc'); if(b) b.innerHTML=cliSocBox(document.getElementById('edit-cnpj-original').value); }
+(function(){
+  const ed=document.querySelector('#modal-editar-cliente .form-grid');
+  if(ed && !document.getElementById('edit-soc-vinc-wrap')) ed.insertAdjacentHTML('beforeend', `<div class="form-group form-full" id="edit-soc-vinc-wrap"><label class="form-label">Origem (Societário · Comercial · Parceiro)</label><div id="edit-soc-vinc" style="font-size:12.5px;line-height:1.6;background:var(--bg-input);border-radius:8px;padding:10px 12px;"></div></div>`);
+  const _o=abrirEditarCliente; abrirEditarCliente=function(){ const r=_o.apply(this,arguments); try{ cliSocAtualizar(); }catch(e){} return r; };
+})();
+let cliSocBusca='';
+function cliSocVincAbrir(){
+  const cnpj=document.getElementById('edit-cnpj-original').value, c=opClientes.find(x=>x.cnpj===cnpj);
+  if(cnpjDigitos(cnpj).length<11){ mostrarToast('⚠️ Cliente sem CNPJ — preencha o CNPJ antes'); return; }
+  window._cliSocCnpj=cnpj; cliSocBusca='';
+  efModal('🔗 Vincular ao Societário', cfgEsc(c?c.nome:cnpj)+' · escolha o processo desta empresa',
+    `<input class="form-input" id="clis-busca" placeholder="🔎 Buscar processo" oninput="cliSocBusca=this.value;cliSocLista()" style="margin-bottom:8px;"><div id="clis-lista" style="max-height:380px;overflow:auto;"></div>
+     <div class="fin-sub" style="margin-top:8px;">O CNPJ do cliente vai para o processo escolhido (e, se o processo tiver lead, para o Comercial também).</div>`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button>`, 680);
+  cliSocLista();
+}
+function cliSocLista(){
+  const box=document.getElementById('clis-lista'); if(!box) return;
+  const q=finNorm(cliSocBusca), c=opClientes.find(x=>x.cnpj===window._cliSocCnpj), nomeC=finNorm(c&&c.nome||'');
+  let P=(processosSoc||[]).filter(p=>!socCnpjOk(p) || cnpjDigitos(p.cnpj)===cnpjDigitos(window._cliSocCnpj));
+  if(q) P=P.filter(p=>finNorm(p.nome+' '+socLeadNome(p.leadOrigemId)).includes(q));
+  const parece=p=>{ const a=finNorm(p.nome).split(' ').filter(w=>w.length>3); return a.some(w=>nomeC.includes(w))?1:0; };
+  P.sort((a,b)=>parece(b)-parece(a));
+  box.innerHTML=P.length?P.slice(0,150).map(p=>`<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-bottom:1px solid var(--border);">
+      <div style="flex:1;min-width:0;"><b>${cfgEsc(p.nome)}</b> <span class="fin-sub">${cfgEsc(SOC_TIPO_NOME[p.tipo]||p.tipo)}${p.status==='finalizado'?' · concluído':''}</span>
+      <div class="fin-sub">${p.leadOrigemId?'🔗 lead '+cfgEsc(socLeadNome(p.leadOrigemId)):'sem lead do Comercial'}${p.cnpj?' · '+cfgEsc(p.cnpj):' · sem CNPJ'}</div></div>
+      <button class="btn btn-primary fin-btn" onclick="cliSocEscolher('${p.id}')">Vincular</button></div>`).join('')
+    :'<div class="rel-vazio">Nenhum processo sem CNPJ encontrado.</div>';
+}
+async function cliSocEscolher(procId){
+  const proc=(processosSoc||[]).find(p=>p.id===procId); if(!proc) return;
+  const d=cnpjDigitos(window._cliSocCnpj); proc.cnpj=d.length===14?cnpjFormatar(d):window._cliSocCnpj;
+  efModalFechar(); await salvarProcessoSupabase(proc);
+  mostrarToast('🔗 Cliente vinculado ao processo do Societário'); try{ renderSocGrid(); }catch(e){} cliSocAtualizar();
 }
 </script>
 
