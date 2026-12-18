@@ -815,6 +815,8 @@ table.demo-atv input.form-input{width:100%;padding:6px 9px;font-size:12px;} tabl
 .cert-mes.zero{opacity:.5;} .cert-mes.hoje{border-color:var(--accent,#2563eb);} .cert-mes.on{background:var(--accent,#2563eb);color:#fff;border-color:transparent;opacity:1;}
 .cert-mes-ano{border:0;background:none;cursor:pointer;color:var(--text-muted);font-size:12px;padding:4px;} .cert-ano{font-size:13px;margin:0 2px;}
 .cert-mes-tot{font-size:11.5px;color:var(--text-muted);margin-left:8px;}
+/* lead e parceiro abertos de dentro do processo do Societário ficam por cima dele */
+#modal-editar-lead.open{z-index:1200 !important;} #modal-parceiro.open{z-index:1200 !important;}
 </style>
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -10987,7 +10989,7 @@ function abrirChecklist(procId, aba){
         </div>
         <div style="background:var(--bg-input);border-radius:10px;padding:14px;">
           <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;">CNPJ / CPF</div>
-          <div style="font-size:13px;color:var(--text-primary);">${proc.cnpj||'—'}</div>
+          <div style="font-size:13px;color:var(--text-primary);">${proc.cnpj||'<span style="color:#d97706;">não informado</span>'} <button class="fin-link" style="margin-left:6px;" onclick="socPedirCnpj((processosSoc||[]).find(p=>p.id==='${procId}'))">✏️ ${proc.cnpj?'alterar':'informar CNPJ'}</button></div>
         </div>
         <div style="background:var(--bg-input);border-radius:10px;padding:14px;">
           <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;">Abertura</div>
@@ -25474,7 +25476,10 @@ const _socToggleOrig=toggleChecklist;
 toggleChecklist=function(procId, idx, el){
   const proc=(processosSoc||[]).find(p=>p.id===procId); if(!proc) return;
   const i=Number(idx), vaiMarcar=!proc.feitos.includes(i), items=CL_SOC[proc.tipo]||[];
-  if(vaiMarcar && proc.status!=='finalizado' && items.length && proc.feitos.length+1>=items.length && !socCnpjOk(proc)){
+  // Diogo, 18/12/2026: o CNPJ é pedido já no item "Enviar CNPJ e contrato social para o cliente" (não só no final)
+  const itemTxt=String((items[i]&&(items[i].t||items[i]))||'');
+  const itemCnpj=/envi(ar|o)\b.*\bcnpj\b/i.test(itemTxt);
+  if(vaiMarcar && !socCnpjOk(proc) && (itemCnpj || (proc.status!=='finalizado' && items.length && proc.feitos.length+1>=items.length))){
     socPedirCnpj(proc, ()=>{
       // o item pode ter sido redesenhado enquanto o CNPJ era informado: usa o elemento atual (ou um substituto)
       let alvo=document.querySelector(`[onclick="toggleChecklist('${procId}',${i},this)"]`);
@@ -25486,12 +25491,12 @@ toggleChecklist=function(procId, idx, el){
 };
 function socPedirCnpj(proc, depois){
   window._socCnpjDepois=depois||null;
-  efModal('🏢 Informe o CNPJ para concluir', cfgEsc(proc.nome),
-    `<div style="font-size:12.5px;margin-bottom:10px;">O processo só pode ser concluído com o CNPJ da empresa. Ele vai também para o lead do Comercial vinculado e para a base de clientes.</div>
+  efModal(depois?'🏢 Informe o CNPJ da empresa':'🏢 CNPJ da empresa', cfgEsc(proc.nome),
+    `<div style="font-size:12.5px;margin-bottom:10px;">${depois?'Para marcar este item, informe o CNPJ da empresa aberta.':'Informe o CNPJ da empresa.'} O processo não conclui sem ele. Ele vai também para o lead do Comercial vinculado e para a base de clientes.</div>
      ${efCampo('CNPJ',`<div style="display:flex;gap:6px;"><input class="form-input" id="socc-cnpj" value="${cfgEsc(proc.cnpj||'')}" placeholder="00.000.000/0000-00"><button class="btn btn-ghost" style="white-space:nowrap;" onclick="socCnpjBuscar()">🔎 Buscar na Receita</button></div>`,true)}
      <div id="socc-info" style="font-size:12px;margin-top:6px;color:var(--text-muted);"></div>
      <label style="display:none;gap:8px;align-items:center;font-size:12.5px;margin-top:8px;" id="socc-ren-wrap"><input type="checkbox" id="socc-ren" checked> Trocar o nome do processo pela razão social</label>`,
-    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="socCnpjSalvar('${proc.id}')">Salvar CNPJ${depois?' e concluir':''}</button>`, 520);
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="socCnpjSalvar('${proc.id}')">Salvar CNPJ${depois?' e marcar o item':''}</button>`, 520);
   setTimeout(()=>{ const i=document.getElementById('socc-cnpj'); if(i) i.focus(); },50);
 }
 async function socCnpjBuscar(){
@@ -25578,7 +25583,7 @@ function socComissaoBox(proc){
     const ps=parcComParcelas(ind)||[], pagas=ps.filter(x=>x.paga), pend=ps.filter(x=>!x.paga);
     return caixa('', `<div style="font-size:13px;font-weight:600;color:var(--orange);">🤝 ${cfgEsc(p.nome)}${p.empresa?' · '+cfgEsc(p.empresa):''}</div>
       <div class="fin-sub" style="margin-top:4px;">Acordo: ${cfgEsc(parcComTexto(ind)||'—')}</div>
-      <div style="font-size:12.5px;margin-top:6px;">${ps.length?`${pagas.length} parcela(s) paga(s) · ${pend.length} pendente(s)${pend.length?' · próxima: '+relMoeda(pend[0].valor)+' ('+pend[0].tipo+')':''}`:'Comissão gerada quando o lead estiver como Fechado.'}</div>
+      <div style="font-size:12.5px;margin-top:6px;">${ps.length?`${pagas.length} parcela(s) paga(s) · ${pend.length} pendente(s)${pend.length?' · próxima: '+relMoeda(pend[0].valor)+' ('+pend[0].tipo+')':''}`:(()=>{ const t=parcComTermos(ind)||{}; return (!t.c1_tipo&&!t.cr_tipo)?'<span style="color:#d97706;">⚠️ Sem acordo de comissão definido — clique em "ajustar no lead".</span>':'Comissão gerada quando o lead estiver como Fechado.'; })()}</div>
       <div style="margin-top:8px;"><button class="fin-link" onclick="parcAbrir('${p.id}')">abrir parceiro</button> · <button class="fin-link" onclick="abrirEdicaoLead('${L.id}')">ajustar no lead</button></div>`);
   }
   if(L) return proc.temComissao||(L.origem||'').toLowerCase().includes('indica')
@@ -25633,6 +25638,10 @@ async function cliSocEscolher(procId){
   efModalFechar(); await salvarProcessoSupabase(proc);
   mostrarToast('🔗 Cliente vinculado ao processo do Societário'); try{ renderSocGrid(); }catch(e){} cliSocAtualizar();
 }
+
+// ao salvar o lead/parceiro com o processo aberto, atualiza a aba Informações do processo
+(function(){ const _o=parcAtualizarOutrasTelas; parcAtualizarOutrasTelas=function(){ const r=_o.apply(this,arguments);
+  try{ const m=document.getElementById('modal-checklist-soc'); if(m&&m.classList.contains('open')&&procModalId) setTimeout(()=>abrirChecklist(procModalId,'info'),300); }catch(e){} return r; }; })();
 </script>
 
 </body>
