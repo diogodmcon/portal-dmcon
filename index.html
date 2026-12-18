@@ -3143,6 +3143,7 @@ planilha com CNPJ + responsável e atualiza, de uma vez, o "Resp. Fiscal" do cad
     <button class="soc-modo-tab" data-fin="conferencia" onclick="finIrAba('conferencia')">🔎 Conferência Conta Azul</button>
     <button class="soc-modo-tab" data-fin="revisar" onclick="finIrAba('revisar')">🔁 Revisar contratos <span class="nav-badge nb-orange" id="badge-fin-rev" style="display:none">0</span></button>
     <button class="soc-modo-tab" data-fin="certificados" onclick="finIrAba('certificados')">🔐 Certificados a pagar</button>
+    <button class="soc-modo-tab" data-fin="parceiros" onclick="finIrAba('parceiros')">🤝 Comissões de parceiros</button>
   </div>
   <div class="content" id="fin-corpo" style="overflow-y:auto;padding:16px 28px 28px;"></div>
 </div>
@@ -7118,7 +7119,7 @@ function parcRender(){
   wrap.innerHTML = `<table class="parc-tbl"><thead><tr>
       <th>Parceiro</th><th>Atuação</th><th>Acordo padrão</th>
       <th class="num">Indicou</th><th class="num">Fechou</th><th class="num">Andamento</th><th class="num">Conversão</th>
-      <th>Honorário gerado</th><th>Comissão a pagar</th><th></th></tr></thead><tbody>
+      <th>Honorário gerado</th><th>Comissão paga</th><th>Comissão a pagar</th><th></th></tr></thead><tbody>
     ${linhas.map(({p,s,aPagar})=>{
       const ult=parcUltimoContato(p), dias=parcDiasDesde(ult);
       const corC = dias===null?'var(--text-muted)':dias>=90?'var(--red)':dias>=60?'var(--orange)':'var(--green)';
@@ -7135,6 +7136,7 @@ function parcRender(){
         <td class="num" style="color:var(--yellow);">${s.and}</td>
         <td class="num">${s.total?s.conv+'%':'—'}</td>
         <td style="font-weight:700;color:var(--text-primary);white-space:nowrap;">${s.hon?parcMoeda(s.hon):'—'}</td>
+        <td style="font-weight:700;white-space:nowrap;color:var(--green);">${(()=>{ const v=parcComPagoParceiro(p.id); return v?parcMoeda(v):'—'; })()}</td>
         <td style="font-weight:700;white-space:nowrap;color:${aPagar?'var(--orange)':'var(--text-muted)'};">${aPagar?parcMoeda(aPagar):'—'}</td>
         <td style="text-align:right;white-space:nowrap;">${wa}</td>
       </tr>`;
@@ -7432,8 +7434,9 @@ function parcRenderIndicadores(){
 }
 
 // ══ COMISSÕES A PAGAR (tela Comissões) ══════════════════
-function parcRenderComissoes(){
-  const wrap=document.getElementById('parc-com-wrap'); if(!wrap) return;
+function parcRenderComissoes(alvo){
+  const wrap=(alvo&&alvo.nodeType===1)?alvo:document.getElementById('parc-com-wrap'); if(!wrap) return;
+  if(typeof ccCarregado!=='undefined' && !ccCarregado && typeof ccGarantir==='function'){ ccGarantir().then(()=>parcRenderComissoes(alvo)); }
   const filtro=(typeof comFiltroAtivo!=='undefined')?comFiltroAtivo:'todos';
   const busca=((typeof comBuscaTermo!=='undefined')?comBuscaTermo:'').toLowerCase();
   let todas=parcComTodasParcelas();
@@ -7444,7 +7447,7 @@ function parcRenderComissoes(){
   if(parcComMostrarFuturas && filtro!=='pago') lista=[...lista, ...futuras];
   if(busca) lista=lista.filter(p=>(p.parc.nome+' '+(p.parc.empresa||'')+' '+p.ind.cliente).toLowerCase().includes(busca));
   lista.sort((a,b)=> (a.paga-b.paga) || (a.paga ? String(b.mes).localeCompare(a.mes) : String(a.mes).localeCompare(b.mes)) || a.parc.nome.localeCompare(b.parc.nome));
-  const soma=arr=>parcMoeda(arr.reduce((s,p)=>s+p.valor,0));
+  const soma=arr=>parcMoeda(arr.reduce((s,p)=>s+(p.paga&&p.valorPago!=null?p.valorPago:p.valor),0));
   wrap.innerHTML = `<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:13px;padding:14px 16px;margin-bottom:6px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       <div><div class="parc-sec-t">🤝 Comissões de Parceiros Estratégicos</div>
@@ -7461,7 +7464,7 @@ function parcRenderComissoes(){
         <td><a href="#" onclick="event.preventDefault();parcAbrir('${p.parc.id}')" style="color:var(--text-primary);font-weight:700;text-decoration:none;">${parcEsc(p.parc.nome)}</a>${p.parc.cond_pagamento?`<div style="font-size:10.5px;color:var(--text-muted);">${parcEsc(p.parc.cond_pagamento)}</div>`:''}</td>
         <td>${parcEsc(p.ind.cliente)}</td>
         <td style="white-space:nowrap;">${parcEsc(p.tipo)}</td>
-        <td style="font-weight:800;color:var(--text-primary);white-space:nowrap;">${parcMoeda(p.valor)}</td>
+        <td style="font-weight:800;color:var(--text-primary);white-space:nowrap;">${parcMoeda(p.valor)}${p.baseTxt&&parcPodeVerBase()?`<div style="font-size:10px;font-weight:500;color:var(--text-muted);">${parcEsc(p.baseTxt)}</div>`:''}${p.paga&&p.valorPago!=null&&Math.abs(p.valorPago-p.valor)>0.009?`<div style="font-size:10.5px;font-weight:700;color:var(--green);">pago ${parcMoeda(p.valorPago)}</div>`:''}</td>
         <td>${p.paga?`<span class="parc-pill" style="background:rgba(0,200,150,.15);color:var(--green);">✓ Paga ${p.pagaEm?parcDataBR(p.pagaEm):''}</span>`:p.vencida?'<span class="parc-pill" style="background:rgba(255,140,66,.15);color:var(--orange);">⏳ A pagar</span>':'<span class="parc-pill" style="background:var(--bg-input);color:var(--text-muted);">📅 Prevista</span>'}</td>
         <td style="text-align:right;white-space:nowrap;">${p.paga?`<button class="parc-mini-btn" onclick="parcComPagar('${p.ind.id}','${p.key}',false)">Desfazer</button>`:`<button class="parc-mini-btn" style="color:var(--green);" onclick="parcComPagar('${p.ind.id}','${p.key}',true)">✓ Marcar paga</button>`}</td>
       </tr>`).join('')}</tbody></table></div>`
@@ -7508,7 +7511,7 @@ function parcExportarExcel(){
     'Responsável':p.responsavel||'','Status':(p.status||'ativo')==='ativo'?'Ativo':'Inativo','Parceiro desde':parcDataBR(p.inicio),
     'Acordo padrão':parcComTexto(p),'Pagamento':p.cond_pagamento||'','Formalizado':p.cond_formal||'','Condições (detalhes)':p.cond_detalhes||'',
     'Indicações':s.total,'Fechadas':s.fech,'Em andamento':s.and,'Perdidas':s.perd,'Conversão %':s.conv,'Honorário mensal gerado':s.hon,
-    'Comissão paga':pc.filter(x=>x.paga).reduce((a,x)=>a+x.valor,0),'Comissão a pagar':pc.filter(x=>!x.paga&&x.vencida).reduce((a,x)=>a+x.valor,0),
+    'Comissão paga':pc.filter(x=>x.paga).reduce((a,x)=>a+(x.valorPago!=null?x.valorPago:x.valor),0),'Comissão a pagar':pc.filter(x=>!x.paga&&x.vencida).reduce((a,x)=>a+x.valor,0),
 }; })
     .sort((a,b)=>b['Fechadas']-a['Fechadas']||b['Indicações']-a['Indicações']);
   const aba2=Object.values(parcIndicacoes).filter(i=>!i.excluido&&parceiros[i.parceiroId]&&!parceiros[i.parceiroId].excluido&&parcNoAno(i)).map(i=>{
@@ -25682,6 +25685,362 @@ async function cliSocEscolher(procId){
   };
 })();
 </script>
+<script>
+/* 18/12/2026 — Diogo: "vinculou o CNPJ, tem que colocar o nome que está na razão social" e
+   "depois que a gente conclui no comercial, ele gera de novo um societário… quando vir dessa parte não precisa". */
+// 1) CNPJ vindo do Societário: o lead passa a ter o nome da razão social (uma vez; depois pode ser editado à mão)
+function leadAplicarRazao(lead){
+  const e=leadEmpDe(lead.id);
+  if(!e || !e.razao || e.origem!=='societario' || e.nome_aplicado) return false;
+  if(lead.nome!==e.razao){ lead.nome=e.razao; try{ salvarLeadSupabase(lead); }catch(_){} }
+  e.nome_aplicado=true; leadsEmp.marcar(lead.id); return true;
+}
+(function(){
+  const _g=leadEmpGravar;
+  leadEmpGravar=async function(lead, cnpj, origem){
+    const r=await _g.apply(this, arguments);
+    if(origem==='societario'){ try{ const e=leadEmpDe(lead.id); if(e) e.nome_aplicado=false; leadAplicarRazao(lead); renderKanban(); }catch(_){} }
+    return r;
+  };
+  // leads que já receberam o CNPJ do Societário antes desta mudança
+  const _c=carregarLeadsSupa;
+  carregarLeadsSupa=async function(){ const r=await _c.apply(this, arguments);
+    try{ let n=0; (leads||[]).forEach(l=>{ if(leadAplicarRazao(l)) n++; }); if(n) renderKanban(); }catch(_){} return r; };
+})();
+// 2) lead que já tem processo no Societário não abre outro ao ser fechado
+function leadTemProcesso(lead){ return lead && (processosSoc||[]).find(p=>String(p.leadOrigemId)===String(lead.id) && p.status!=='cancelado'); }
+(function(){
+  const _s=sugerirProcessoSocietario;
+  sugerirProcessoSocietario=function(lead){
+    const pr=leadTemProcesso(lead);
+    if(pr){ mostrarToast(`📁 "${lead.nome}" já tem processo no Societário (${pr.nome}) — não foi criado outro`); return; }
+    return _s.apply(this, arguments);
+  };
+  const _c=criarProcessoDoLead;
+  criarProcessoDoLead=function(leadId){
+    const lead=(leads||[]).find(l=>l.id===leadId), pr=leadTemProcesso(lead);
+    if(pr){ document.getElementById('modal-sugerir-soc')?.classList.remove('open'); mostrarToast(`📁 Já existe o processo "${pr.nome}" para este lead`); return; }
+    return _c.apply(this, arguments);
+  };
+})();
+</script>
+<script>
+/* ════════════════════════════════════════════════════════════════════════
+   COMISSÃO DE PARCEIRO SOBRE O HONORÁRIO VIGENTE + VALOR PAGO (18/12/2026)
+   Diogo: "a comissão é 10% do valor que a gente recebe… até faturar o honorário é simbólico (R$ 500), depois
+   3.990… quero que o financeiro, quando pagar, coloque o valor que foi pago… a comissão da 1ª mensalidade
+   sempre vai ser sobre o valor que a gente receber".
+   • Comissão em %: base = honorário do cliente NAQUELE mês (histórico do cadastro, pelo CNPJ).
+     Sem cadastro/valor ainda → usa o honorário do lead (como antes). O campo "base" do acordo, se preenchido, manda.
+   • Comissão em R$ fixo: continua fixa.
+   • Pagar comissão: o Financeiro informa valor pago, data e observação (fica o histórico).
+   ════════════════════════════════════════════════════════════════════════ */
+function parcPodeVerBase(){ return typeof ccPodeVerValor!=='function' || ccPodeVerValor(); }
+function parcContratoDe(ind){
+  if(typeof ccStore==='undefined') return null;
+  const lead=parcLeadDe(ind), d=cnpjDigitos(ind.cnpj||(lead&&lead.cnpj)||'');
+  if(d.length>=11 && ccStore.dados[d]) return ccStore.dados[d];
+  return null;
+}
+function parcHonEm(rec, ym){
+  const h=(rec.historico||[]).filter(x=>x&&+x.valor>0).slice().sort((a,b)=>String(a.a_partir||'').localeCompare(String(b.a_partir||'')));
+  if(!h.length) return +rec.honorario||0;
+  let v=+h[0].valor; h.forEach(x=>{ if(String(x.a_partir||'')<=ym) v=+x.valor; }); return v;
+}
+function parcBaseDoMes(ind, e, ym){
+  const rec=parcContratoDe(ind);
+  const v=rec?parcHonEm(rec, ym):0;
+  return v>0 ? {valor:v, fonte:'cadastro'} : {valor:e.hon||0, fonte:'lead'};
+}
+parcComParcelas=function(ind){
+  const e=parcIndicEfetiva(ind); if(e.status!=='fechado') return [];
+  const t=parcComTermos(ind), pagas=ind.com_pagas||{}, out=[];
+  const mesFech=parcYM(e.dataFech), mesAtual=parcYM(parcHoje());
+  const pg=k=>{ const x=pagas[k]; return x?{paga:true, pagaEm:x.data, valorPago:(x.valor_pago!=null?+x.valor_pago:null), pagaObs:x.obs||''}:{paga:false}; };
+  const pct=(n)=>String(n).replace('.',',')+'%';
+  if(t.c1_tipo){
+    let v, baseTxt='';
+    if(t.c1_tipo==='pct'){ const b=t.c1_base?{valor:t.c1_base,fonte:'acordo'}:parcBaseDoMes(ind,e,mesFech); v=b.valor*t.c1_valor/100; baseTxt=`${pct(t.c1_valor)} de ${parcMoeda(b.valor)}${b.fonte==='lead'?' (honorário do lead)':''}`; }
+    else v=t.c1_valor;
+    out.push({ key:'P1', mes:mesFech, tipo:'1º honorário', valor:v, baseTxt, ...pg('P1') });
+  }
+  if(t.cr_tipo){
+    let ini = t.cr_inicio || (t.c1_tipo ? parcYMMais(mesFech,1) : mesFech);
+    const limiteIndef = parcYMMais(mesAtual, 1);
+    const n = t.cr_meses>0 ? t.cr_meses : 600;
+    for(let k=0;k<n;k++){
+      const ym=parcYMMais(ini,k);
+      if(t.cr_fim && ym>t.cr_fim) break;
+      if(!t.cr_meses && ym>limiteIndef) break;
+      let v, baseTxt='';
+      if(t.cr_tipo==='pct'){ const b=parcBaseDoMes(ind,e,ym); v=b.valor*t.cr_valor/100; baseTxt=`${pct(t.cr_valor)} de ${parcMoeda(b.valor)}${b.fonte==='lead'?' (honorário do lead)':''}`; }
+      else v=t.cr_valor;
+      const key='R'+ym;
+      out.push({ key, mes:ym, tipo:`Recorrente ${t.cr_meses?(k+1)+'/'+t.cr_meses:'mensal'}`, valor:v, baseTxt, ...pg(key) });
+    }
+  }
+  return out;
+};
+function parcComPagoParceiro(pid){
+  return parcIndicDo(pid).reduce((t,i)=>t+parcComParcelas(i).filter(x=>x.paga).reduce((s,x)=>s+(x.valorPago!=null?x.valorPago:x.valor),0),0);
+}
+// pagar: informa o valor pago
+const _parcComPagarOrig=parcComPagar;
+parcComPagar=function(iid, key, pagar){
+  if(!pagar) return _parcComPagarOrig.apply(this, arguments);
+  const i=parcIndicacoes[iid]; if(!i) return;
+  const pc=parcComParcelas(i).find(x=>x.key===key), p=parceiros[i.parceiroId]; if(!pc) return;
+  window._parcPg={iid,key};
+  efModal('💸 Registrar pagamento de comissão', `${parcEsc(p?p.nome:'')} · ${parcEsc(i.cliente||'')} · ${parcEsc(pc.tipo)} (${parcYMLabel(pc.mes)})`,
+    `<div style="font-size:12.5px;margin-bottom:10px;">Comissão calculada: <b>${parcMoeda(pc.valor)}</b>${pc.baseTxt&&parcPodeVerBase()?` <span class="fin-sub">(${parcEsc(pc.baseTxt)})</span>`:''}</div>
+     <div class="form-grid">
+       ${efCampo('Valor pago (R$)',`<input class="form-input" id="pcp-valor" value="${String((Math.round(pc.valor*100)/100).toFixed(2)).replace('.',',')}">`)}
+       ${efCampo('Data do pagamento',`<input class="form-input" type="date" id="pcp-data" value="${parcHoje()}">`)}
+       ${efCampo('Observação',`<input class="form-input" id="pcp-obs" placeholder="Ex.: PIX, pago junto com outra parcela…">`,true)}
+     </div>`,
+    `<button class="btn btn-ghost" onclick="efModalFechar()">Cancelar</button><button class="btn btn-primary" onclick="parcComPagarOk()">✅ Registrar pagamento</button>`, 520);
+};
+function parcComPagarOk(){
+  const {iid,key}=window._parcPg||{}; const i=parcIndicacoes[iid]; if(!i) return;
+  const v=parcNum(document.getElementById('pcp-valor').value), d=document.getElementById('pcp-data').value||parcHoje();
+  if(!(v>=0)){ mostrarToast('⚠️ Informe o valor pago'); return; }
+  const pc=parcComParcelas(i).find(x=>x.key===key);
+  i.com_pagas=i.com_pagas||{};
+  i.com_pagas[key]={ data:d, por:parcUsuario(), valor_pago:v, valor_calculado:pc?Math.round(pc.valor*100)/100:null, obs:document.getElementById('pcp-obs').value.trim(), registrado_em:new Date().toISOString() };
+  parcMarcar('parceiros_indicacoes', iid);
+  efModalFechar();
+  try{ renderComissoes(); }catch(e){} try{ if(typeof finAba!=='undefined' && finAba==='parceiros') finRender(); }catch(e){} try{ parcRender(); }catch(e){}
+  mostrarToast('✅ Pagamento registrado: '+parcMoeda(v));
+}
+// aba "Comissões de parceiros" no Financeiro
+(function(){
+  const _r=finRender;
+  finRender=function(){
+    const corpo=document.getElementById('fin-corpo');
+    if(finAba==='parceiros' && corpo){
+      corpo.innerHTML=`<div class="fin-nota" style="margin-bottom:10px;">💡 Comissões calculadas pelo acordo de cada parceiro. Em percentual, o cálculo usa o <b>honorário do cliente em cada mês</b> (cadastro da base de clientes). Ao pagar, informe o <b>valor pago</b>.</div><div id="fin-parc-com"></div>`;
+      const go=()=>parcRenderComissoes(document.getElementById('fin-parc-com'));
+      if(!Object.keys(parceiros||{}).length && typeof carregarParceirosSupa==='function'){ Promise.resolve(carregarParceirosSupa()).then(go).catch(go); } else go();
+      return;
+    }
+    return _r.apply(this, arguments);
+  };
+})();
+</script>
+
+<script>
+/* ════════════════════════════════════════════════════════════════════════
+   SERVIÇOS NEGOCIADOS NO LEAD + COMISSÃO POR SERVIÇO (18/12/2026)
+   Diogo: "quando abrir no comercial, colocar que tipo de serviço está negociando e o valor… todo tipo de serviço
+   vai ter que abrir um campo para ver se tem comissão ou não; se não tiver, um botãozinho para flegar sem comissão".
+   Serviços: Abertura de Empresa, Contabilidade, Benefício Fiscal, RADAR, BPO, Outros.
+   Guardado em configuracoes/leads_servicos (um registro por lead). A comissão do parceiro é calculada por serviço;
+   lead sem serviços cadastrados continua no acordo antigo (1º honorário + recorrente).
+   ════════════════════════════════════════════════════════════════════════ */
+const SVC_NEG=[
+  {id:'abertura',  nome:'Abertura de Empresa', icone:'🏢', cob:'unico'},
+  {id:'contab',    nome:'Contabilidade',       icone:'📒', cob:'contab'},
+  {id:'beneficio', nome:'Benefício Fiscal',    icone:'📑', cob:'unico'},
+  {id:'radar',     nome:'RADAR',               icone:'🛃', cob:'unico'},
+  {id:'bpo',       nome:'BPO',                 icone:'💼', cob:'mensal'},
+  {id:'outros',    nome:'Outros',              icone:'🧩', cob:'unico'},
+];
+const SVC_COB={unico:'Valor único', mensal:'Mensal', anual:'Anual'};
+const svcNegStore=cfgStore('leads_servicos');
+let svcNegCarregado=false, svcNegEstado={};
+async function svcNegGarantir(){ if(svcNegCarregado) return; try{ await svcNegStore.carregar(); }catch(e){} svcNegCarregado=true; }
+function svcNegDe(leadId){ const r=svcNegStore.dados[leadId]; return r&&Array.isArray(r.linhas)?r.linhas:[]; }
+function svcNegCfg(id){ return SVC_NEG.find(s=>s.id===id)||SVC_NEG[SVC_NEG.length-1]; }
+function svcNegNum(v){ return parcNum(v); }
+function svcNegTemParceiro(px){ const s=document.getElementById(px+'-parceiro'); return !!(s&&s.value&&s.value!=='__novo'); }
+
+// ── UI ──
+function svcNegInjetar(px){
+  const modal=document.getElementById(px==='lead'?'modal-novo-lead':'modal-editar-lead'); if(!modal) return;
+  if(document.getElementById(px+'-svcneg')) return;
+  const chips=px==='lead'?modal.querySelector('.svc-chip')?.closest('.form-group'):document.getElementById('edit-lead-servicos')?.closest('.form-group');
+  if(!chips) return;
+  chips.style.display='none';
+  chips.insertAdjacentHTML('afterend',`<div class="form-group form-full" id="${px}-svcneg-wrap"><label class="form-label">Serviços negociados</label>
+    <div class="svcn-chips">${SVC_NEG.map(s=>`<button type="button" class="svc-chip" data-svc="${s.id}" onclick="svcNegAdd('${px}','${s.id}')">${s.icone} ${s.nome}</button>`).join('')}</div>
+    <div id="${px}-svcneg"></div><div id="${px}-svcneg-tot" class="svcn-tot"></div></div>`);
+}
+function svcNegAdd(px, sid){
+  const L=svcNegEstado[px]=svcNegEstado[px]||[], c=svcNegCfg(sid);
+  if(sid!=='outros' && L.some(l=>l.svc===sid)){ mostrarToast('Esse serviço já está na lista'); return; }
+  L.push({ id:crypto.randomUUID().slice(0,8), svc:sid, desc:'', cob:c.cob==='contab'?'contab':c.cob, valor:0, primeiro:0, em:cfgHoje().slice(0,7), com:{}, com1:{}, comR:{} });
+  svcNegRender(px);
+}
+function svcNegRem(px, id){ svcNegEstado[px]=(svcNegEstado[px]||[]).filter(l=>l.id!==id); svcNegRender(px); }
+function svcNegSet(px, id, campo, v){
+  const l=(svcNegEstado[px]||[]).find(x=>x.id===id); if(!l) return;
+  const [a,b]=campo.split('.');
+  if(b){ l[a]=l[a]||{}; l[a][b]= (b==='sem')?!!v : (b==='tipo')?v : svcNegNum(v); }
+  else l[a]= (a==='desc'||a==='cob')?v:svcNegNum(v);
+  if(b==='sem' || a==='cob' || b==='tipo') svcNegRender(px); else svcNegTotal(px);
+}
+function svcNegComHtml(px, l, k, rot, recorrente){
+  const c=l[k]||{}, temP=svcNegTemParceiro(px);
+  if(!temP) return '';
+  const pend=!c.sem && !(c.valor>0);
+  return `<div class="svcn-com ${pend?'pend':''}">
+    <span class="svcn-com-t">💰 ${rot}</span>
+    <label class="svcn-sem"><input type="checkbox" ${c.sem?'checked':''} onchange="svcNegSet('${px}','${l.id}','${k}.sem',this.checked)"> Sem comissão</label>
+    ${c.sem?'':`<select class="form-select svcn-in" style="width:auto;" onchange="svcNegSet('${px}','${l.id}','${k}.tipo',this.value)"><option value="pct"${c.tipo!=='fixo'?' selected':''}>%</option><option value="fixo"${c.tipo==='fixo'?' selected':''}>R$</option></select>
+      <input class="form-input svcn-in" style="width:90px;" placeholder="${c.tipo==='fixo'?'R$':'%'}" value="${c.valor?String(c.valor).replace('.',','):''}" oninput="svcNegSet('${px}','${l.id}','${k}.valor',this.value)">
+      ${recorrente?`<input class="form-input svcn-in" style="width:96px;" placeholder="nº meses" title="Deixe vazio para 'enquanto for cliente'" value="${c.meses||''}" oninput="svcNegSet('${px}','${l.id}','${k}.meses',this.value)"><span class="fin-sub">meses (vazio = enquanto for cliente)</span>`:''}`}
+  </div>`;
+}
+function svcNegRender(px){
+  const box=document.getElementById(px+'-svcneg'); if(!box) return;
+  const L=svcNegEstado[px]||[];
+  document.querySelectorAll(`#${px}-svcneg-wrap .svcn-chips .svc-chip`).forEach(b=>b.classList.toggle('sel', L.some(l=>l.svc===b.dataset.svc)));
+  box.innerHTML=L.map(l=>{ const c=svcNegCfg(l.svc), v=x=>x?String(x).replace('.',','):'';
+    return `<div class="svcn-card">
+      <div class="svcn-h"><b>${c.icone} ${c.nome}</b>${l.svc==='outros'?`<input class="form-input svcn-in" style="flex:1;min-width:140px;" placeholder="Qual serviço?" value="${cfgEsc(l.desc||'')}" oninput="svcNegSet('${px}','${l.id}','desc',this.value)">`:''}<button type="button" class="fin-link" style="margin-left:auto;" onclick="svcNegRem('${px}','${l.id}')">✖ remover</button></div>
+      ${l.cob==='contab'?`<div class="svcn-row"><label>1º honorário R$ <input class="form-input svcn-in" style="width:110px;" value="${v(l.primeiro)}" oninput="svcNegSet('${px}','${l.id}','primeiro',this.value)"></label>
+          <label>Mensal R$ <input class="form-input svcn-in" style="width:110px;" value="${v(l.valor)}" oninput="svcNegSet('${px}','${l.id}','valor',this.value)"></label></div>
+          ${svcNegComHtml(px,l,'com1','Comissão sobre o 1º honorário',false)}${svcNegComHtml(px,l,'comR','Comissão recorrente (mensal)',true)}`
+        :`<div class="svcn-row"><label>Valor R$ <input class="form-input svcn-in" style="width:120px;" value="${v(l.valor)}" oninput="svcNegSet('${px}','${l.id}','valor',this.value)"></label>
+          <label>Cobrança <select class="form-select svcn-in" style="width:auto;" onchange="svcNegSet('${px}','${l.id}','cob',this.value)">${Object.entries(SVC_COB).map(([k,t])=>`<option value="${k}"${l.cob===k?' selected':''}>${t}</option>`).join('')}</select></label></div>
+          ${svcNegComHtml(px,l,'com',l.cob==='unico'?'Comissão':'Comissão '+(l.cob==='mensal'?'mensal':'anual'), l.cob!=='unico')}`}
+    </div>`; }).join('');
+  // com serviços, o bloco de comissão antigo some (a comissão passa a ser por serviço)
+  const old=document.getElementById(px+'-parc-com-wrap'); if(old && L.length) old.style.display='none';
+  svcNegTotal(px);
+}
+function svcNegTotal(px){
+  const L=svcNegEstado[px]||[], t=document.getElementById(px+'-svcneg-tot'); if(!t) return;
+  const mens=L.filter(l=>l.cob==='contab'||l.cob==='mensal').reduce((s,l)=>s+(+l.valor||0),0), unic=L.filter(l=>l.cob==='unico').reduce((s,l)=>s+(+l.valor||0),0), anual=L.filter(l=>l.cob==='anual').reduce((s,l)=>s+(+l.valor||0),0);
+  t.innerHTML=L.length?`Mensal: <b>${parcMoeda(mens)}</b>${unic?` · Únicos: <b>${parcMoeda(unic)}</b>`:''}${anual?` · Anual: <b>${parcMoeda(anual)}</b>`:''}`:'<span class="fin-sub">Clique nos serviços que o cliente está contratando.</span>';
+  const ve=document.getElementById(px+'-valor'), contab=L.find(l=>l.cob==='contab');
+  if(ve && L.length){ const hv=contab?(+contab.valor||0):mens; ve.value=hv?String(hv).replace('.',','):''; ve.readOnly=true; ve.title='Calculado pelos serviços negociados'; }
+  else if(ve){ ve.readOnly=false; ve.title=''; }
+}
+function svcNegValidar(px){
+  const L=svcNegEstado[px]||[];
+  for(const l of L){ const c=svcNegCfg(l.svc), nome=l.svc==='outros'?(l.desc||'Outros'):c.nome;
+    if(l.svc==='outros' && !l.desc){ return 'Informe qual é o serviço em "Outros"'; }
+    if(!(+l.valor>0) && !(l.cob==='contab' && +l.primeiro>0)) return `Informe o valor de "${nome}"`;
+    if(svcNegTemParceiro(px)){
+      const ks=l.cob==='contab'?['com1','comR']:['com'];
+      for(const k of ks){ const x=l[k]||{}; if(!x.sem && !(x.valor>0)) return `Defina a comissão de "${nome}"${k==='com1'?' (1º honorário)':k==='comR'?' (recorrente)':''} — ou marque "Sem comissão"`; }
+    }
+  }
+  return '';
+}
+function svcNegGravar(lead, px){
+  const L=svcNegEstado[px]||[];
+  if(!L.length && !svcNegStore.dados[lead.id]) return;
+  svcNegStore.dados[lead.id]={ id:lead.id, linhas:JSON.parse(JSON.stringify(L)), atualizado_em:new Date().toISOString(), atualizado_por:cfgUsuario() };
+  svcNegStore.marcar(lead.id);
+  if(L.length){
+    lead.servicos=L.map(l=>l.svc==='outros'?(l.desc||'Outros'):svcNegCfg(l.svc).nome);
+    const contab=L.find(l=>l.cob==='contab');
+    lead.valor_estimado=contab?(+contab.valor||0):L.filter(l=>l.cob==='mensal').reduce((s,l)=>s+(+l.valor||0),0);
+    salvarLeadSupabase(lead);
+  }
+}
+function svcNegCarregarForm(px, lead){
+  let L=lead?JSON.parse(JSON.stringify(svcNegDe(lead.id))):[];
+  if(lead && !L.length && (lead.servicos||[]).length){   // lead antigo: monta a partir dos serviços marcados
+    const ind=parcIndicDoLead(lead.id), t=ind?parcComTermos(ind):{};
+    (lead.servicos||[]).forEach(n=>{ const c=SVC_NEG.find(s=>finNorm(s.nome)===finNorm(n)) || (finNorm(n)==='contabilidade'?SVC_NEG[1]:null);
+      if(c) L.push({id:crypto.randomUUID().slice(0,8), svc:c.id, desc:'', cob:c.cob, valor:c.id==='contab'?(+lead.valor_estimado||0):0, primeiro:0, em:cfgHoje().slice(0,7),
+        com:{}, com1:t.c1_tipo?{tipo:t.c1_tipo==='pct'?'pct':'fixo', valor:t.c1_valor}:{}, comR:t.cr_tipo?{tipo:t.cr_tipo==='pct'?'pct':'fixo', valor:t.cr_valor, meses:t.cr_meses||0}:{}});
+      else L.push({id:crypto.randomUUID().slice(0,8), svc:'outros', desc:n, cob:'unico', valor:0, em:cfgHoje().slice(0,7), com:{}, com1:{}, comR:{}}); });
+  }
+  svcNegEstado[px]=L; svcNegRender(px);
+}
+// ── ganchos nos formulários ──
+(function(){
+  svcNegInjetar('lead'); svcNegInjetar('edit-lead');
+  const _novo=salvarLead;
+  salvarLead=function(){
+    const erro=svcNegValidar('lead'); if(erro){ mostrarToast('⚠️ '+erro); return; }
+    const antes=leads.length; const r=_novo.apply(this, arguments);
+    if(leads.length>antes){ const lead=leads[leads.length-1]; svcNegGravar(lead,'lead'); svcNegEstado['lead']=[]; svcNegRender('lead'); try{ parcAtualizarOutrasTelas(); }catch(e){} }
+    return r;
+  };
+  const _ed=salvarEdicaoLead;
+  salvarEdicaoLead=function(){
+    const erro=svcNegValidar('edit-lead'); if(erro){ mostrarToast('⚠️ '+erro); return; }
+    const id=document.getElementById('edit-lead-id').value, lead=leads.find(l=>l.id===id);
+    const r=_ed.apply(this, arguments);
+    if(lead){ svcNegGravar(lead,'edit-lead'); try{ parcAtualizarOutrasTelas(); }catch(e){} }
+    return r;
+  };
+  const _ab=abrirEdicaoLead;
+  abrirEdicaoLead=function(id){ const r=_ab.apply(this, arguments); svcNegGarantir().then(()=>svcNegCarregarForm('edit-lead', leads.find(l=>l.id===id))); return r; };
+  const _pm=parcLeadParceiroMudou;
+  parcLeadParceiroMudou=function(px){ const r=_pm.apply(this, arguments); svcNegRender(px); return r; };
+  const _cl=carregarLeadsSupa;
+  carregarLeadsSupa=async function(){ const r=await _cl.apply(this, arguments); await svcNegGarantir(); return r; };
+  const _cp=carregarParceirosSupa;
+  carregarParceirosSupa=async function(){ const r=await _cp.apply(this, arguments); await svcNegGarantir(); return r; };
+})();
+
+// ── cálculo da comissão por serviço ──
+(function(){
+  const _base=parcComParcelas;
+  parcComParcelas=function(ind){
+    const L=ind&&ind.leadId?svcNegDe(ind.leadId):[];
+    const usa=L.some(l=>['com','com1','comR'].some(k=>l[k]&&(l[k].sem||l[k].valor>0)));
+    if(!usa) return _base.apply(this, arguments);
+    const e=parcIndicEfetiva(ind); if(e.status!=='fechado') return [];
+    const pagas=ind.com_pagas||{}, out=[], mesFech=parcYM(e.dataFech), mesAtual=parcYM(parcHoje()), limite=parcYMMais(mesAtual,1);
+    const pg=k=>{ const x=pagas[k]; return x?{paga:true, pagaEm:x.data, valorPago:(x.valor_pago!=null?+x.valor_pago:null), pagaObs:x.obs||''}:{paga:false}; };
+    const pct=n=>String(n).replace('.',',')+'%';
+    const calc=(c,base)=> c.tipo==='fixo' ? (+c.valor||0) : base*(+c.valor||0)/100;
+    const txt=(c,base,obs)=> c.tipo==='fixo' ? '' : `${pct(c.valor)} de ${parcMoeda(base)}${obs||''}`;
+    L.forEach(l=>{
+      const nome=l.svc==='outros'?(l.desc||'Outros'):svcNegCfg(l.svc).nome;
+      const ini=(l.em&&l.em>mesFech)?l.em:mesFech;   // serviço incluído depois do fechamento entra no mês em que foi incluído
+      if(l.cob==='contab'){
+        const c1=l.com1||{}, cr=l.comR||{};
+        if(!c1.sem && c1.valor>0){ const b=parcBaseDoMes(ind,{hon:(+l.primeiro||+l.valor||0)},ini); const base=b.fonte==='cadastro'?b.valor:(+l.primeiro||+l.valor||0);
+          out.push({key:'S'+l.id+'P1', mes:ini, tipo:nome+' · 1º honorário', valor:calc(c1,base), baseTxt:txt(c1,base), ...pg('S'+l.id+'P1')}); }
+        if(!cr.sem && cr.valor>0){
+          const n=cr.meses>0?cr.meses:600, r0=(!c1.sem&&c1.valor>0)?parcYMMais(ini,1):ini;
+          for(let k=0;k<n;k++){ const ym=parcYMMais(r0,k); if(!cr.meses && ym>limite) break;
+            const b=parcBaseDoMes(ind,{hon:+l.valor||0},ym); const key='S'+l.id+'R'+ym;
+            out.push({key, mes:ym, tipo:`${nome} · recorrente ${cr.meses?(k+1)+'/'+cr.meses:'mensal'}`, valor:calc(cr,b.valor), baseTxt:txt(cr,b.valor,b.fonte==='lead'?' (valor negociado)':''), ...pg(key)}); }
+        }
+        return;
+      }
+      const c=l.com||{}; if(c.sem || !(c.valor>0)) return;
+      if(l.cob==='unico'){ const key='S'+l.id; out.push({key, mes:ini, tipo:nome, valor:calc(c,+l.valor||0), baseTxt:txt(c,+l.valor||0), ...pg(key)}); return; }
+      const passo=l.cob==='anual'?12:1, n=c.meses>0?c.meses:600;
+      for(let k=0;k<n;k++){ const ym=parcYMMais(ini,k*passo); if(!c.meses && ym>limite) break; const key='S'+l.id+'R'+ym;
+        out.push({key, mes:ym, tipo:`${nome} · ${l.cob==='anual'?'anual':'mensal'} ${c.meses?(k+1)+'/'+c.meses:''}`.trim(), valor:calc(c,+l.valor||0), baseTxt:txt(c,+l.valor||0), ...pg(key)}); }
+    });
+    return out.sort((a,b)=>String(a.mes).localeCompare(String(b.mes)));
+  };
+  const _txt=parcComTexto;
+  parcComTexto=function(o){
+    const L=o&&o.leadId?svcNegDe(o.leadId):[];
+    if(!L.length || !L.some(l=>['com','com1','comR'].some(k=>l[k]&&(l[k].sem||l[k].valor>0)))) return _txt.apply(this, arguments);
+    const f=c=>c.tipo==='fixo'?parcMoeda(c.valor):String(c.valor).replace('.',',')+'%';
+    return L.map(l=>{ const nome=l.svc==='outros'?(l.desc||'Outros'):svcNegCfg(l.svc).nome;
+      if(l.cob==='contab'){ const p=[]; if(l.com1&&!l.com1.sem&&l.com1.valor>0) p.push('1º '+f(l.com1)); if(l.comR&&!l.comR.sem&&l.comR.valor>0) p.push('recorrente '+f(l.comR)+(l.comR.meses?' × '+l.comR.meses+'m':'')); return nome+': '+(p.join(' + ')||'sem comissão'); }
+      return nome+': '+(l.com&&!l.com.sem&&l.com.valor>0?f(l.com):'sem comissão'); }).join(' · ');
+  };
+})();
+</script>
+<style>
+.svcn-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+.svcn-card{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--bg-input);}
+.svcn-h{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:13px;}
+.svcn-row{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-soft);align-items:center;}
+.svcn-row label{display:flex;align-items:center;gap:6px;}
+.svcn-in{padding:6px 8px !important;font-size:12.5px !important;}
+.svcn-com{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(255,140,66,.08);font-size:12px;}
+.svcn-com.pend{outline:1px dashed #d97706;}
+.svcn-com-t{font-weight:600;color:var(--orange);}
+.svcn-sem{display:flex;align-items:center;gap:4px;color:var(--text-soft);cursor:pointer;}
+.svcn-tot{font-size:12px;color:var(--text-soft);margin-top:2px;}
+</style>
+
 </body>
 </html>
 
